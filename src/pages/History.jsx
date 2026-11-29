@@ -4,10 +4,35 @@ import { AppContext } from '../context/AppContext';
 import { calculateTeamSynergies } from '../utils/season';
 
 function History() {
-    const { history, players, currentSeason } = useContext(AppContext);
+    const { history, players, currentSeason, deleteMatch } = useContext(AppContext);
+    const [deletingId, setDeletingId] = useState(null);
     const [dateFilter, setDateFilter] = useState('');
     const [playerFilter, setPlayerFilter] = useState('');
     const navigate = useNavigate();
+
+    const handleDelete = async (match) => {
+        const ok = window.confirm(
+            `Excluir a partida de ${match.date}?
+
+` +
+            `Vencedores: ${match.winners.join(', ')}
+` +
+            `Perdedores: ${match.losers.join(', ')}
+
+` +
+            'Os pontos, vitórias, derrotas e streak dos jogadores serão devolvidos. Essa ação não pode ser desfeita.'
+        );
+        if (!ok) return;
+        setDeletingId(match.id);
+        try {
+            await deleteMatch(match);
+        } catch (error) {
+            console.error("Erro ao excluir partida", error);
+            window.alert('Não foi possível excluir a partida. Tente novamente.');
+        } finally {
+            setDeletingId(null);
+        }
+    };
 
     const filteredHistory = history.filter(match => {
         const matchSeason = match.season === currentSeason || (!match.season && currentSeason === 'Season 1');
@@ -64,6 +89,7 @@ function History() {
                                     <th>Time Vencedor</th>
                                     <th>Time Perdedor</th>
                                     <th>Registrado por</th>
+                                    <th></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -104,6 +130,16 @@ function History() {
                                                 <span className="badge" style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem', background: 'rgba(255,255,255,0.05)' }}>
                                                     👤 {match.createdBy || 'Sistema'}
                                                 </span>
+                                            </td>
+                                            <td>
+                                                <button
+                                                    className="delete-match-btn"
+                                                    title="Excluir partida e devolver os pontos"
+                                                    disabled={deletingId !== null}
+                                                    onClick={() => handleDelete(match)}
+                                                >
+                                                    {deletingId === match.id ? '…' : '🗑️'}
+                                                </button>
                                             </td>
                                         </tr>
                                     );

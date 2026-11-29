@@ -653,6 +653,26 @@ th {
 }
 
 /* History Page */
+.delete-match-btn {
+  background: rgba(255, 80, 80, 0.08);
+  border: 1px solid rgba(255, 80, 80, 0.3);
+  border-radius: 6px;
+  padding: 0.3rem 0.55rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.delete-match-btn:hover:not(:disabled) {
+  background: rgba(255, 80, 80, 0.2);
+  border-color: rgba(255, 80, 80, 0.6);
+}
+
+.delete-match-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .history-header {
   display: flex;
   justify-content: space-between;

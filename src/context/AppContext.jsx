@@ -1,7 +1,7 @@
 import React, { createContext, useState, useEffect } from 'react';
 import { db, auth } from '../firebase';
 import { 
-    collection, onSnapshot, addDoc, updateDoc, doc, getDocs, deleteDoc, setDoc, getDoc 
+    collection, onSnapshot, addDoc, updateDoc, doc, getDocs, deleteDoc, setDoc, getDoc, writeBatch
 } from "firebase/firestore";
 import { 
     signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword 
@@ -208,8 +208,12 @@ export const AppProvider = ({ children }) => {
             const P = Math.round(18 + (1 - E) * 9);
 
             const updatePromises = [];
+            // Variação real de cada jogador (o perdedor pode perder menos por causa do piso 0).
+            // Fica salva no histórico para a exclusão devolver o valor exato.
+            const changes = {};
 
             winners.forEach(p => {
+                changes[p.name] = P;
                 const currentRating = getRating(p);
                 const newStreak = [...(p.streak || []), "W"];
                 if(newStreak.length > 5) newStreak.shift();
@@ -227,12 +231,14 @@ export const AppProvider = ({ children }) => {
                 const currentRating = getRating(p);
                 const newStreak = [...(p.streak || []), "L"];
                 if(newStreak.length > 5) newStreak.shift();
+                const newRating = Math.max(0, currentRating - P);
+                changes[p.name] = newRating - currentRating;
 
                 const playerRef = doc(db, "players", p.id);
                 updatePromises.push(updateDoc(playerRef, {
                     total: (p.total || 0) + 1,
                     derrotas: (p.derrotas || 0) + 1,
-                    rating: Math.max(0, currentRating - P),
+                    rating: newRating,
                     streak: newStreak
                 }));
             });
@@ -249,7 +255,8 @@ export const AppProvider = ({ children }) => {
                 pontosGanhos: P,
                 pontosPerdidos: P,
                 season: currentSeason,
-                createdBy: author
+                createdBy: author,
+                changes
             };
             await addDoc(collection(db, "history"), newMatch);
             return P;
@@ -257,6 +264,59 @@ export const AppProvider = ({ children }) => {
         } catch(error) {
             console.error("Erro ao registrar partida", error);
         }
+    };
+
+    /**
+     * Apaga uma partida do histórico e devolve os pontos: vencedores perdem o que
+     * ganharam, perdedores recebem de volta o que perderam, e total/vitórias/
+     * derrotas/streak voltam ao que eram. Tudo num batch (ou aplica tudo, ou nada).
+     *
+     * Só a temporada atual mexe nos documentos dos jogadores; temporadas antigas
+     * são recalculadas a partir do histórico, então basta apagar a entrada.
+     */
+    const deleteMatch = async (match) => {
+        const batch = writeBatch(db);
+        const matchSeason = match.season || 'Season 1';
+
+        if (matchSeason === currentSeason) {
+            // Partidas da mesma temporada em ordem cronológica, para achar a posição
+            // do resultado apagado dentro do streak (últimos 5) de cada jogador.
+            const seasonMatches = history
+                .filter(m => (m.season || 'Season 1') === matchSeason)
+                .sort((a, b) => a.timestamp - b.timestamp);
+
+            const revert = (name, won) => {
+                const p = players.find(x => x.name === name);
+                if (!p) return; // jogador apagado depois da partida
+
+                const fallback = won ? (match.pontosGanhos || 0) : -(match.pontosPerdidos || 0);
+                const delta = match.changes && match.changes[name] !== undefined ? match.changes[name] : fallback;
+                const rating = p.rating !== undefined ? p.rating : (1000 + ((p.vitorias || 0) - (p.derrotas || 0)) * 20);
+
+                // Quantas partidas o jogador fez depois desta: o resultado dela está
+                // nessa distância do fim do streak (se ainda estiver nos últimos 5).
+                const playerMatches = seasonMatches.filter(m => m.winners.includes(name) || m.losers.includes(name));
+                const idx = playerMatches.findIndex(m => m.id === match.id);
+                const after = idx === -1 ? 0 : playerMatches.length - 1 - idx;
+                const streak = [...(p.streak || [])];
+                const pos = streak.length - 1 - after;
+                if (pos >= 0 && streak[pos] === (won ? 'W' : 'L')) streak.splice(pos, 1);
+
+                batch.update(doc(db, "players", p.id), {
+                    total: Math.max(0, (p.total || 0) - 1),
+                    vitorias: Math.max(0, (p.vitorias || 0) - (won ? 1 : 0)),
+                    derrotas: Math.max(0, (p.derrotas || 0) - (won ? 0 : 1)),
+                    rating: Math.max(0, rating - delta),
+                    streak
+                });
+            };
+
+            match.winners.forEach(name => revert(name, true));
+            match.losers.forEach(name => revert(name, false));
+        }
+
+        batch.delete(doc(db, "history", match.id));
+        await batch.commit();
     };
 
     return (
@@ -267,7 +327,8 @@ export const AppProvider = ({ children }) => {
             logout, 
             players, 
             history, 
-            handleMatchResult, 
+            handleMatchResult,
+            deleteMatch,
             addPlayer,
             currentSeason,
             changeSeason,
