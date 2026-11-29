@@ -71,13 +71,7 @@ function Ranking() {
                     return b.winrate - a.winrate;
                 });
                 
-                // Override for Season 1 to show Ministro as requested
-                let champ;
-                if (season === "Season 1") {
-                    champ = processed.find(p => p.name === "Ministro") || processed[0];
-                } else {
-                    champ = processed[0];
-                }
+                const champ = processed[0];
 
                 if (champ && champ.total > 0) {
                     list.push({
@@ -139,18 +133,10 @@ function Ranking() {
         }
     };
 
-    let mvp = officialPlayers[0] || provisionalPlayers[0] || null;
-    let bestWinrate = [...officialPlayers].sort((a, b) => b.winrate - a.winrate)[0];
+    // Cards do topo: sempre calculados a partir do ranking atual.
+    const mvp = officialPlayers[0] || provisionalPlayers[0] || null;
+    const bestWinrate = [...officialPlayers].sort((a, b) => b.winrate - a.winrate)[0];
     const mostLosses = [...officialPlayers, ...provisionalPlayers].sort((a, b) => b.derrotas - a.derrotas)[0];
-
-    // Force Ministro as MVP and Best Winrate for Season 1 dashboard cards
-    if (selectedSeason === "Season 1") {
-        const ministro = [...officialPlayers, ...provisionalPlayers].find(p => p.name === "Ministro");
-        if (ministro) {
-            mvp = ministro;
-            bestWinrate = ministro;
-        }
-    }
 
     const filteredOfficial = useMemo(() => {
         return officialPlayers.filter(p => {
