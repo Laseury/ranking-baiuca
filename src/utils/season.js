@@ -86,15 +86,10 @@ export function getPlayersForSeason(players, history, season, currentSeason) {
 }
 
 /**
- * Generates options dynamically from Season 1 to the current active season.
+ * Retorna apenas a temporada ativa mais recente.
  */
 export function getSeasonOptions(currentSeason) {
-    const currentNum = parseInt(currentSeason.split(' ')[1]) || 1;
-    const options = [];
-    for (let i = 1; i <= currentNum; i++) {
-        options.push(`Season ${i}`);
-    }
-    return options;
+    return [currentSeason || 'Season 1'];
 }
 
 /**

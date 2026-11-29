@@ -22,14 +22,8 @@ function PlayerProfile() {
     const { name } = useParams();
     const { players, history, currentSeason } = useContext(AppContext);
 
-    const [selectedSeason, setSelectedSeason] = useState("Season 1");
+    const selectedSeason = currentSeason;
     const [isMobileView, setIsMobileView] = useState(window.innerWidth <= 768);
-
-    useEffect(() => {
-        if (currentSeason) {
-            setSelectedSeason(currentSeason);
-        }
-    }, [currentSeason]);
 
     const seasonPlayers = useMemo(() => {
         return getPlayersForSeason(players, history, selectedSeason, currentSeason);
@@ -194,17 +188,13 @@ function PlayerProfile() {
                         </div>
                     </div>
                 </div>
-                <div className="season-selector" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: '160px' }}>
+                <div className="season-selector" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', minWidth: '140px' }}>
                     <label style={{ fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                        Temporada
+                        Temporada Atual
                     </label>
-                    <select value={selectedSeason} onChange={(e) => setSelectedSeason(e.target.value)}>
-                        {getSeasonOptions(currentSeason).map(season => (
-                            <option key={season} value={season}>
-                                {season.replace('Season', 'Temporada')}
-                            </option>
-                        ))}
-                    </select>
+                    <span className="badge" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', background: 'rgba(200, 155, 60, 0.15)', border: '1px solid var(--primary-color)', color: 'var(--primary-color)', fontWeight: 'bold', textAlign: 'center' }}>
+                        ⭐ {currentSeason?.replace('Season', 'Temporada') || 'Temporada Atual'}
+                    </span>
                 </div>
             </div>
 

@@ -10,9 +10,10 @@ function History() {
     const navigate = useNavigate();
 
     const filteredHistory = history.filter(match => {
+        const matchSeason = match.season === currentSeason || (!match.season && currentSeason === 'Season 1');
         const matchDate = dateFilter ? match.date === dateFilter : true;
         const matchPlayer = playerFilter ? (match.winners.includes(playerFilter) || match.losers.includes(playerFilter)) : true;
-        return matchDate && matchPlayer;
+        return matchSeason && matchDate && matchPlayer;
     });
 
     return (
@@ -20,7 +21,9 @@ function History() {
             <div className="history-header">
                 <div>
                     <h1>📜 Histórico de Partidas</h1>
-                    <p className="subtitle" style={{ textAlign: 'left', margin: 0 }}>Acompanhe os resultados e gerencie o histórico.</p>
+                    <p className="subtitle" style={{ textAlign: 'left', margin: 0 }}>
+                        Acompanhe os resultados da {currentSeason?.replace('Season', 'Temporada') || 'Temporada Atual'} (mais recente).
+                    </p>
                 </div>
                 <button className="btn win-btn" style={{ width: 'auto' }} onClick={() => navigate('/matchmaker')}>Nova Partida</button>
             </div>

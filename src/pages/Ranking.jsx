@@ -38,7 +38,7 @@ const allAchievementsList = [
 
 function Ranking() {
     const { players, history, currentSeason, changeSeason } = useContext(AppContext);
-    const [selectedSeason, setSelectedSeason] = useState("Season 1");
+    const selectedSeason = currentSeason;
     const [officialPlayers, setOfficialPlayers] = useState([]);
     const [provisionalPlayers, setProvisionalPlayers] = useState([]);
     const [isMobileView, setIsMobileView] = useState(window.innerWidth <= 768);
@@ -102,9 +102,6 @@ function Ranking() {
         return () => window.removeEventListener('resize', handleResize);
     }, []);
 
-    useEffect(() => {
-        setSelectedSeason(currentSeason);
-    }, [currentSeason]);
 
     useEffect(() => {
         let processedPlayers = getPlayersForSeason(players, history, selectedSeason, currentSeason);
@@ -241,14 +238,10 @@ function Ranking() {
                 <h1>LEAGUE <span>OF</span> LEGENDS</h1>
                 <div className="header-controls">
                     <p className="subtitle">Ranking Competitivo</p>
-                    <div className="season-selector" style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                        <select value={selectedSeason} onChange={(e) => setSelectedSeason(e.target.value)}>
-                            {getSeasonOptions(currentSeason).map(season => (
-                                <option key={season} value={season}>
-                                    {season.replace('Season', 'Temporada')}
-                                </option>
-                            ))}
-                        </select>
+                    <div className="season-selector" style={{ display: 'flex', gap: '0.8rem', alignItems: 'center' }}>
+                        <span className="badge" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', background: 'rgba(200, 155, 60, 0.15)', border: '1px solid var(--primary-color)', color: 'var(--primary-color)', fontWeight: 'bold' }}>
+                            ⭐ {currentSeason.replace('Season', 'Temporada')} (Atual)
+                        </span>
                         <button className="btn purple-btn" style={{ padding: '0.4rem 1rem', fontSize: '0.8rem' }} onClick={handleNextSeason}>
                             Nova Temp.
                         </button>
