@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "bot:install": "npm --prefix bot install",
+    "bot:dev": "npm --prefix bot run dev",
+    "bot:build": "npm --prefix bot run build",
+    "bot:deploy-commands": "npm --prefix bot run deploy-commands"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.4",
