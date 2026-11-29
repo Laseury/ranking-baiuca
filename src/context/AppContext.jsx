@@ -1,5 +1,6 @@
 import React, { createContext, useState, useEffect } from 'react';
 import { db, auth } from '../firebase';
+import { syncDiscordRanking } from '../utils/discordSync';
 import { 
     collection, onSnapshot, addDoc, updateDoc, doc, getDocs, deleteDoc, setDoc, getDoc, writeBatch
 } from "firebase/firestore";
@@ -259,6 +260,7 @@ export const AppProvider = ({ children }) => {
                 changes
             };
             await addDoc(collection(db, "history"), newMatch);
+            syncDiscordRanking();
             return P;
 
         } catch(error) {
@@ -317,6 +319,7 @@ export const AppProvider = ({ children }) => {
 
         batch.delete(doc(db, "history", match.id));
         await batch.commit();
+        syncDiscordRanking();
     };
 
     return (

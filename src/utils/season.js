@@ -1,4 +1,4 @@
-import { getElo } from './elo';
+import { getElo } from './elo.js';
 
 /**
  * Recalculates stats for all players for a specific season from match history.

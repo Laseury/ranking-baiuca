@@ -21,8 +21,9 @@ Ecossistema de gerenciamento, classificação de jogadores e matchmaking para a 
 - 🎨 **Temas Regionais de Runeterra:** Customização visual por regiões (Demacia, Noxus, Freljord, etc.).
 - 🔐 **Autenticação:** Login protegido com Firebase Auth.
 
-### 🤖 Bot de Discord (`/bot`)
-- 🎲 **Sorteio de Partidas:** `/sorteio` equilibra os times por média de PDL.
+### 🤖 Bot de Discord (`/api/discord` na Vercel)
+- ☁️ **Sem servidor ligado:** o bot roda dentro do site na Vercel. O Discord envia cada comando e clique para `/api/discord`.
+- 🎲 **Sorteio de Partidas:** `/sortear` e `/equilibrar` (com nomes ou @menções) e o painel `/lobby`.
 - 🗳️ **Confirmação por Votação:** Vencedores confirmados por votação dos jogadores no Discord.
 - 🔗 **Vínculo de Contas:** `/vincular` associa o usuário do Discord com seu perfil no Firestore.
 - ⚡ **Sincronização em Tempo Real:** Lê e grava nas mesmas coleções do Firestore (`players`, `history`, `bot_matches`).
@@ -41,7 +42,10 @@ Ecossistema de gerenciamento, classificação de jogadores e matchmaking para a 
 
 ```text
 ranking-baiuca/
-├── bot/                 # Submódulo Git: Bot de Discord (riquelmer45/bot-ranking-baiuca)
+├── api/                 # Funções da Vercel: discord.js (bot) e ranking-refresh.js
+├── server/discord/      # Código do bot que roda na Vercel
+├── scripts/             # register-commands.js (registra os comandos no Discord)
+├── bot/                 # Submódulo Git: versão antiga do bot, que roda num servidor (pm2)
 │   ├── src/             # Código-fonte do bot (TypeScript)
 │   ├── .env.example     # Exemplo de variáveis de ambiente do bot
 │   └── package.json
@@ -94,7 +98,28 @@ cd ranking-baiuca
 
 ---
 
-### 3. Bot de Discord
+### 3. Bot de Discord na Vercel (recomendado)
+
+O bot roda dentro do próprio site, sem precisar de um computador ligado.
+
+1. **Variáveis de ambiente:** no painel da Vercel (*Project > Settings > Environment Variables*), crie as variáveis listadas em [`.env.example`](.env.example):
+   - `DISCORD_PUBLIC_KEY`, `DISCORD_TOKEN` e `DISCORD_CLIENT_ID` (Discord Developer Portal);
+   - `FIREBASE_SERVICE_ACCOUNT_JSON`: o conteúdo inteiro do JSON da conta de serviço do Firebase, em uma linha.
+
+   Depois faça um novo deploy para as variáveis valerem.
+
+2. **Endereço do bot:** no [Discord Developer Portal](https://discord.com/developers/applications), em *General Information > Interactions Endpoint URL*, coloque `https://SEU-SITE.vercel.app/api/discord` e salve. O Discord testa o endereço na hora; se der erro, confira a `DISCORD_PUBLIC_KEY`.
+
+3. **Registrar os comandos** (uma vez, e de novo sempre que mudar um comando): crie um `.env` na raiz a partir do `.env.example` e rode:
+   ```bash
+   npm run discord:register
+   ```
+
+4. **Desligue o bot antigo** se ele ainda estiver rodando num servidor (`pm2 stop bot-baiuca`).
+
+> Diferença para o bot antigo: o `/sortear` e o `/equilibrar` não leem mais quem está no canal de voz (o Discord não informa isso nesse modo). Informe os nomes/@menções ou use o `/lobby`.
+
+### 4. Bot de Discord em servidor próprio (versão antiga, submódulo `bot/`)
 
 1. Instale as dependências do bot:
    ```bash
