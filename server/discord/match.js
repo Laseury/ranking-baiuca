@@ -48,7 +48,10 @@ export async function createMatch(guildId, mode, season, entries, createdBy) {
         change: null,
     });
 
-    const id = await nextMatchId();
+    const participantIds = entries.map(e => e.discordId).filter(isRealDiscordId);
+    const voters = new Set([...participantIds, createdBy].filter(isRealDiscordId));
+    const preview = voters.size < majority(entries.length);
+    const id = preview ? null : await nextMatchId();
     const match = {
         id,
         guildId,
@@ -56,12 +59,12 @@ export async function createMatch(guildId, mode, season, entries, createdBy) {
         season,
         rule: ACTIVE_RULE.id,
         teamRedChance: redChance,
-        status: 'pending',
+        status: preview ? 'preview' : 'pending',
         winner: null,
         points: null,
         players: [...red.map((p) => toPlayer(p, 'red')), ...blue.map((p) => toPlayer(p, 'blue'))],
         // Só IDs reais do Discord (jogadores sem vínculo não votam).
-        participantIds: entries.map((e) => e.discordId).filter(isRealDiscordId),
+        participantIds,
         votes: {},
         channelId: null,
         messageId: null,
@@ -69,7 +72,7 @@ export async function createMatch(guildId, mode, season, entries, createdBy) {
         createdAt: Date.now(),
         finishedAt: null,
     };
-    await matchRef(id).set(match);
+    if (!preview) await matchRef(id).set(match);
     return match;
 }
 
@@ -115,7 +118,6 @@ function applyResult(tx, match, winner, seasonPlayers) {
 
     const players = match.players.map((mp) => {
         const sp = seasonPlayers.get(mp.playerId);
-        if (!sp) return { ...mp, change: 0 }; // jogador apagado no site no meio da partida
         const won = mp.team === winner;
         const streak = [...sp.streak, won ? 'W' : 'L'].slice(-5);
         const ref = col.players.doc(mp.playerId);
@@ -123,12 +125,12 @@ function applyResult(tx, match, winner, seasonPlayers) {
         if (won) {
             change = P;
             winners.push(sp.name);
-            tx.update(ref, { total: sp.total + 1, vitorias: sp.vitorias + 1, rating: sp.rating + P, streak });
+            tx.update(ref, { total: sp.total + 1, vitorias: sp.vitorias + 1, derrotas: sp.derrotas, rating: sp.rating + P, streak });
         } else {
             const newRating = Math.max(0, sp.rating - P);
             change = newRating - sp.rating;
             losers.push(sp.name);
-            tx.update(ref, { total: sp.total + 1, derrotas: sp.derrotas + 1, rating: newRating, streak });
+            tx.update(ref, { total: sp.total + 1, vitorias: sp.vitorias, derrotas: sp.derrotas + 1, rating: newRating, streak });
         }
         changes[sp.name] = change;
         return { ...mp, name: sp.name, change };
@@ -161,13 +163,8 @@ function applyResult(tx, match, winner, seasonPlayers) {
 /**
  * Registra (ou troca) o voto. Se algum lado atingir a maioria, fecha a partida
  * na mesma transação.
- * Retorno: { kind: 'not_found' | 'closed' | 'not_player' | 'recorded', status?, closedAs? }
  */
 export async function castVote(matchId, discordId, vote) {
-    // O histórico é lido fora da transação: lê-lo dentro faria qualquer escrita
-    // no histórico (site ou bot) forçar a transação a recomeçar.
-    const history = await readHistory();
-
     return db.runTransaction(async (tx) => {
         const snap = await tx.get(matchRef(matchId));
         if (!snap.exists) return { kind: 'not_found' };
@@ -190,6 +187,11 @@ export async function castVote(matchId, discordId, vote) {
             if (match.season && match.season !== currentSeason) return { kind: 'old_season' };
             const playerSnaps = await tx.getAll(...match.players.map((p) => col.players.doc(p.playerId)));
             const players = playerSnaps.filter((s) => s.exists).map((s) => ({ id: s.id, ...s.data() }));
+            if (players.length !== match.players.length ||
+                new Set(players.map(p => p.name)).size !== players.length) {
+                return { kind: 'invalid_roster' };
+            }
+            const history = await readHistory(tx);
             const season = toSeasonPlayers(players, history, currentSeason);
 
             applyResult(tx, { ...updated, season: currentSeason }, winner, new Map(season.map((p) => [p.id, p])));
@@ -219,6 +221,8 @@ export async function forceCancel(matchId) {
 /** Mensagem privada para cada resultado de voto. */
 export function describeOutcome(outcome, vote) {
     switch (outcome.kind) {
+        case 'invalid_roster':
+            return 'Há jogadores ausentes ou duplicados. Cancele e refaça o sorteio. Nenhum ponto foi aplicado.';
         case 'old_season':
             return 'Partida de outra temporada. Cancele e crie uma nova partida.';
         case 'not_found':

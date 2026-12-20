@@ -1,22 +1,19 @@
 import SeasonSelector from '../components/SeasonSelector';
-import React, { useContext, useState, useMemo, useEffect } from 'react';
-import { AppContext } from '../context/AppContext';
+import { useContext, useState, useMemo } from 'react';
+import { AppContext } from '../context/AppState';
 import { getPlayersForSeason, calculateAchievements } from '../utils/season';
 import Streak from '../components/Streak';
-import { Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 
 function ComparePlayers() {
     const { players, history, selectedSeason, currentSeason } = useContext(AppContext);
 
-    const [playerAName, setPlayerAName] = useState('');
-    const [playerBName, setPlayerBName] = useState('');
-
-    useEffect(() => {
-        if (players.length >= 2 && (!playerAName || !playerBName)) {
-            setPlayerAName(players[0].name);
-            setPlayerBName(players[1].name);
-        }
-    }, [players, playerAName, playerBName]);
+    const [params] = useSearchParams();
+    const [playerAName, setPlayerAName] = useState(() =>
+        players.find(p => p.name === params.get('a'))?.name || players[0]?.name || '');
+    const [playerBName, setPlayerBName] = useState(() =>
+        players.find(p => p.name === params.get('b') && p.name !== playerAName)?.name ||
+        players.find(p => p.name !== playerAName)?.name || '');
 
     const seasonPlayers = useMemo(() => {
         return getPlayersForSeason(players, history, selectedSeason, currentSeason);

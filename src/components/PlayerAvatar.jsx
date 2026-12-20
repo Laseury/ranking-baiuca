@@ -1,4 +1,3 @@
-import React from 'react';
 
 function PlayerAvatar({ name, elo, style }) {
     const eloClass = elo?.class || 'elo-iron';

@@ -1,4 +1,3 @@
-import React from 'react';
 
 function Streak({ history }) {
     const recentHistory = history.slice(-5);

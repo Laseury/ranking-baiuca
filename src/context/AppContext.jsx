@@ -1,30 +1,16 @@
 import { processPlayersBySeason, resolveSeason } from '../utils/season';
 import { outcome } from '../utils/matchmaking';
-import React, { createContext, useState, useEffect } from 'react';
+import { snapshotPodium } from '../utils/competition';
+import { useState, useEffect } from 'react';
+import { AppContext } from './AppState';
 import { db, auth } from '../firebase';
 import { syncDiscordRanking } from '../utils/discordSync';
 import { 
-    collection, onSnapshot, addDoc, doc, setDoc, writeBatch
+    collection, onSnapshot, doc, runTransaction
 } from "firebase/firestore";
 import { 
-    signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword 
+    signInWithEmailAndPassword, onAuthStateChanged, signOut
 } from "firebase/auth";
-
-export const AppContext = createContext();
-
-const defaultPlayers = [
-    { name: "Ministro", total: 11, vitorias: 9, derrotas: 2, streak: ["W", "W", "L", "W", "W"] },
-    { name: "Zethun", total: 21, vitorias: 13, derrotas: 8, streak: ["L", "W", "W", "W", "W"] },
-    { name: "Wyller", total: 21, vitorias: 12, derrotas: 9, streak: ["L", "W", "W", "L", "L"] },
-    { name: "AJR", total: 21, vitorias: 11, derrotas: 10, streak: ["W", "L", "W", "L", "L"] },
-    { name: "KalEl", total: 23, vitorias: 12, derrotas: 11, streak: ["L", "L", "L", "L", "W"] },
-    { name: "Scanner", total: 18, vitorias: 7, derrotas: 11, streak: ["W", "L", "L", "L", "W"] },
-    { name: "Riquelmer45", total: 14, vitorias: 5, derrotas: 9, streak: ["W", "L", "L", "L", "W"] },
-    { name: "Alwz", total: 21, vitorias: 7, derrotas: 14, streak: ["W", "L", "W", "L", "L"] },
-    { name: "Spotovite", total: 13, vitorias: 4, derrotas: 9, streak: ["L", "L", "L", "W", "L"] },
-    { name: "Condottyery", total: 10, vitorias: 3, derrotas: 7, streak: ["W", "L", "L", "L", "W"] },
-    { name: "Roisfe", total: 0, vitorias: 0, derrotas: 0, streak: [] }
-];
 
 export const AppProvider = ({ children }) => {
     const [user, setUser] = useState(null);
@@ -35,6 +21,7 @@ export const AppProvider = ({ children }) => {
     const [dataError, setDataError] = useState(false);
     const [loading, setLoading] = useState(true);
     const [currentSeason, setCurrentSeason] = useState(null);
+    const [podiums, setPodiums] = useState({});
     const [archive, setArchive] = useState(null);
     const selectedSeason = archive || currentSeason;
     const [region, setRegion] = useState(localStorage.getItem('runeterra_region') || 'default');
@@ -44,8 +31,18 @@ export const AppProvider = ({ children }) => {
         localStorage.setItem('runeterra_region', newRegion);
     };
 
+    const [seasonError, setSeasonError] = useState(false);
     useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+            setSeasonError(false);
+            setCurrentSeason(null);
+            setArchive(null);
+            setPodiums({});
+            setPlayersReady(false);
+            setHistoryReady(false);
+            setDataError(false);
+            setPlayers([]);
+            setHistory([]);
             setUser(currentUser);
             setLoading(false);
         });
@@ -53,15 +50,12 @@ export const AppProvider = ({ children }) => {
         return unsubscribe;
     }, []);
 
-    const [seasonError, setSeasonError] = useState(false);
     useEffect(() => {
-        setSeasonError(false);
-        setCurrentSeason(null);
-        setArchive(null);
         if (!user) return;
         const configRef = doc(db, "config", "season_settings");
         return onSnapshot(configRef, (docSnap) => {
             setCurrentSeason(resolveSeason(docSnap.data()?.currentSeason));
+            setPodiums(docSnap.data()?.podiums ?? {});
             setArchive(null);
         }, (error) => {
             console.error('Erro ao carregar temporada', error);
@@ -70,25 +64,45 @@ export const AppProvider = ({ children }) => {
         });
     }, [user]);
 
+    // Uma nova tentativa da transação não pode reutilizar um histórico desatualizado.
+    const checkSnapshot = async (transaction, roster) => {
+        const configRef = doc(db, 'config', 'season_settings');
+        const [config, ...rows] = await Promise.all([
+            transaction.get(configRef),
+            ...roster.map(p => transaction.get(doc(db, 'players', p.id)))
+        ]);
+        if (resolveSeason(config.data()?.currentSeason) !== currentSeason) {
+            throw new Error('A temporada mudou. Atualize a página.');
+        }
+        const fields = ['name', 'rating', 'total', 'vitorias', 'derrotas'];
+        if (rows.some((row, i) => !row.exists() || fields.some(key => row.get(key) !== roster[i][key]))) {
+            throw new Error('O ranking mudou. Atualize a página e confira os jogadores antes de tentar novamente.');
+        }
+        return config;
+    };
+
     const changeSeason = async (newSeason) => {
         const configRef = doc(db, "config", "season_settings");
-        await setDoc(configRef, { currentSeason: newSeason }, { merge: true });
+        const podium = snapshotPodium(players, history, currentSeason);
+        await runTransaction(db, async transaction => {
+            const snapshot = await checkSnapshot(transaction, players);
+            if (snapshot.data()?.currentSeason !== currentSeason || snapshot.data()?.podiums?.[currentSeason]) {
+                throw new Error('A temporada já foi encerrada. Atualize a página.');
+            }
+            transaction.set(configRef, {
+                currentSeason: newSeason,
+                podiums: { [currentSeason]: podium }
+            }, { merge: true });
+        });
         syncDiscordRanking();
     };
 
     useEffect(() => {
-        setPlayersReady(false);
-        setHistoryReady(false);
-        setDataError(false);
         const onError = error => {
             console.error('Erro ao carregar dados do ranking', error);
             setDataError(true);
         };
-        if (!user) {
-            setPlayers([]);
-            setHistory([]);
-            return;
-        }
+        if (!user) return;
 
         const unsubPlayers = onSnapshot(collection(db, "players"), (snapshot) => {
             const playersData = snapshot.docs.map(doc => ({
@@ -127,38 +141,11 @@ export const AppProvider = ({ children }) => {
         }
     };
 
-    // Função para criar as contas de todos os jogadores (exceto o Scanner que já deve existir)
-    const createAuthUsers = async () => {
-        const results = [];
-        for (const player of players) {
-            if (player.name.toLowerCase() === 'scanner') continue;
-            
-            const email = `${player.name.toLowerCase().trim()}@baiuca.com`;
-            try {
-                // Como createUserWithEmailAndPassword faz login automático, 
-                // vamos apenas avisar que precisaria ser feito um por um ou via Admin SDK.
-                // Mas para facilitar, vou deixar a lógica aqui comentada para você rodar se quiser.
-                console.log(`Criando usuário: ${email}`);
-                // await createUserWithEmailAndPassword(auth, email, 'baiuca');
-                results.push(`${player.name}: Sucesso`);
-            } catch (err) {
-                results.push(`${player.name}: Erro (${err.code})`);
-            }
-        }
-        return results;
-    };
-
-    const logout = async () => {
-        try {
-            await signOut(auth);
-        } catch(error) {
-            setUser(null);
-        }
-    };
+    const logout = () => signOut(auth);
 
     const addPlayer = async (name) => {
         const newPlayer = {
-            name,
+            name: name.trim(),
             total: 0,
             vitorias: 0,
             derrotas: 0,
@@ -169,18 +156,25 @@ export const AppProvider = ({ children }) => {
         if (!key || players.some(p => p.name.trim().normalize('NFC').toLowerCase() === key)) {
             throw new Error('Esse nome já está cadastrado. Escolha outro nome.');
         }
-        await addDoc(collection(db, "players"), newPlayer);
+        const ref = doc(db, 'players', 'web_' + encodeURIComponent(key));
+        await runTransaction(db, async transaction => {
+            if ((await transaction.get(ref)).exists()) {
+                throw new Error('Esse nome já está cadastrado. Escolha outro nome.');
+            }
+            transaction.set(ref, newPlayer);
+        });
     };
 
     // A classificação depende do histórico. Grave o histórico e os totais juntos.
-    const updateTotals = (batch, names, matches) => {
+    const updateTotals = async (transaction, names, matches) => {
         const roster = players.filter(p => names.has(p.name));
         if (new Set(roster.map(p => p.name)).size !== roster.length) {
             throw new Error('Há jogadores com o mesmo nome nesta partida. Confira os cadastros.');
         }
+        await checkSnapshot(transaction, roster);
         for (const p of processPlayersBySeason(roster, matches, currentSeason)) {
             const { total, vitorias, derrotas, rating, streak } = p;
-            batch.update(doc(db, 'players', p.id), { total, vitorias, derrotas, rating, streak });
+            transaction.update(doc(db, 'players', p.id), { total, vitorias, derrotas, rating, streak });
         }
     };
 
@@ -206,21 +200,24 @@ export const AppProvider = ({ children }) => {
                 p.name, winners.includes(p) ? points : -Math.min(points, p.rating)
             ]))
         };
-        const batch = writeBatch(db);
-        updateTotals(batch, names, [...history, match]);
-        batch.set(doc(collection(db, 'history')), match);
-        await batch.commit();
+        const ref = doc(collection(db, 'history'));
+        await runTransaction(db, async transaction => {
+            await updateTotals(transaction, names, [...history, match]);
+            transaction.set(ref, match);
+        });
         syncDiscordRanking();
         return points;
     };
 
     const deleteMatch = async (match) => {
         if (match.season !== currentSeason) throw new Error('Temporada arquivada.');
-        const batch = writeBatch(db);
         const names = new Set([...match.winners, ...match.losers]);
-        updateTotals(batch, names, history.filter(m => m.id !== match.id));
-        batch.delete(doc(db, 'history', match.id));
-        await batch.commit();
+        const ref = doc(db, 'history', match.id);
+        await runTransaction(db, async transaction => {
+            if (!(await transaction.get(ref)).exists()) throw new Error('Esta partida já foi excluída.');
+            await updateTotals(transaction, names, history.filter(m => m.id !== match.id));
+            transaction.delete(ref);
+        });
         syncDiscordRanking();
     };
 
@@ -237,6 +234,7 @@ export const AppProvider = ({ children }) => {
             deleteMatch,
             addPlayer,
             currentSeason,
+            podiums,
             selectedSeason,
             selectSeason: season => setArchive(season === currentSeason ? null : season),
             changeSeason,

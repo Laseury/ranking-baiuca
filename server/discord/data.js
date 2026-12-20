@@ -21,8 +21,8 @@ export async function readPlayers() {
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
-export async function readHistory() {
-    const snap = await col.history.get();
+export async function readHistory(tx) {
+    const snap = tx ? await tx.get(col.history) : await col.history.get();
     return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.timestamp - a.timestamp);
 }
 

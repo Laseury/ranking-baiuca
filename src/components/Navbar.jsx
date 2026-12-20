@@ -1,6 +1,6 @@
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { AppContext } from '../context/AppContext';
+import { AppContext } from '../context/AppState';
 
 function Navbar() {
     const { user, logout, region, changeRegion } = useContext(AppContext);
@@ -9,9 +9,13 @@ function Navbar() {
 
     if (!user) return null;
 
-    const handleLogout = () => {
-        logout();
-        navigate('/login');
+    const handleLogout = async () => {
+        try {
+            await logout();
+            navigate('/login', { replace: true });
+        } catch {
+            window.alert('Não foi possível encerrar a sessão. Tente sair novamente.');
+        }
     };
 
     return (
@@ -21,6 +25,7 @@ function Navbar() {
             </div>
             <div className="nav-links">
                 <Link to="/" className={location.pathname === '/' ? 'active' : ''}>Ranking</Link>
+                <Link to="/hall-da-fama" className={location.pathname === '/hall-da-fama' ? 'active' : ''}>Hall da Fama</Link>
                 <Link to="/matchmaker" className={location.pathname === '/matchmaker' ? 'active' : ''}>Organizar Partida</Link>
                 <Link to="/history" className={location.pathname === '/history' ? 'active' : ''}>Histórico</Link>
                 <Link to="/compare" className={location.pathname === '/compare' ? 'active' : ''}>Comparar</Link>

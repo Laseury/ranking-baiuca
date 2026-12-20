@@ -1,4 +1,4 @@
-import React from 'react';
+import { matchPoints } from '../utils/season.js';
 
 function PDLChart({ history, playerName, season }) {
     // 1. Extract matches for this player in this season
@@ -17,17 +17,15 @@ function PDLChart({ history, playerName, season }) {
     
     playerMatches.forEach((match, index) => {
         const isWinner = match.winners.includes(playerName);
-        if (isWinner) {
-            currentPdl += (match.pontosGanhos || 20);
-        } else {
-            currentPdl = Math.max(0, currentPdl - (match.pontosPerdidos || 20));
-        }
+        const before = currentPdl;
+        currentPdl = isWinner ? before + matchPoints(match.pontosGanhos)
+            : Math.max(0, before - matchPoints(match.pontosPerdidos));
         dataPoints.push({
             pdl: currentPdl,
             label: `P.${index + 1}`,
-            date: match.date.split(' ')[0],
+            date: match.date?.split(' ')[0] ?? '',
             result: isWinner ? 'V' : 'D',
-            change: isWinner ? `+${match.pontosGanhos || 20}` : `-${match.pontosPerdidos || 20}`
+            change: (isWinner ? '+' : '') + (currentPdl - before)
         });
     });
     

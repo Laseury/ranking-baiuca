@@ -1,6 +1,7 @@
-import React from 'react';
+import { useId } from 'react';
 
 function Sparkline({ history }) {
+    const gradientId = useId();
     if (!history || history.length < 2) {
         return <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>Sem dados</span>;
     }
@@ -27,7 +28,6 @@ function Sparkline({ history }) {
     const prevVal = data[data.length - 2];
     const isUp = lastVal >= prevVal;
     const strokeColor = isUp ? '#00e676' : '#ff1744'; // green or red
-    const gradientId = `sparkline-grad-${Math.random().toString(36).substr(2, 9)}`;
 
     return (
         <svg width={width} height={height} style={{ overflow: 'visible', verticalAlign: 'middle' }} title={`Evolução recente de PDL: ${data.join(' → ')}`}>

@@ -49,6 +49,12 @@ export function buildMatchMessage(match) {
         fields: [teamField(match, 'red'), teamField(match, 'blue')],
     };
 
+    if (match.status === 'preview') {
+        embed.title = '⚔️ Prévia dos times';
+        embed.color = COLORS.pending;
+        embed.description = `Sem votação nem alteração de PDL. São necessários ${majority(match.players.length)} votos. Usem /mevincular e refaçam o sorteio para valer pontos.`;
+        return { content: '', embeds: [embed], components: [], allowed_mentions: { parse: [] } };
+    }
     if (match.status === 'pending') {
         const votes = countVotes(match);
         embed.color = COLORS.pending;

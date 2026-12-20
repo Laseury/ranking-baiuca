@@ -1,5 +1,5 @@
 import { useContext, useMemo } from 'react';
-import { AppContext } from '../context/AppContext';
+import { AppContext } from '../context/AppState';
 import MatchMaker from '../components/MatchMaker';
 import { getPlayersForSeason } from '../utils/season';
 import './Ranking.css';

@@ -1,9 +1,10 @@
 import { useContext, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AppContext } from '../context/AppContext';
+import { AppContext } from '../context/AppState';
 import SeasonSelector from '../components/SeasonSelector';
 import { getPlayersForSeason, getSeasonOptions, calculateAchievements, calculateTeamSynergies } from '../utils/season';
 import { profileStats } from '../utils/profileStats';
+import { seasonResults, championTitle, titlesFor } from '../utils/competition';
 import { getElo } from '../utils/elo';
 import './Ranking.css';
 import './PlayerProfile.css';
@@ -120,13 +121,15 @@ function MatchHistory({ games, history, season }) {
 
 export default function PlayerProfile() {
     const { name } = useParams();
-    const { players, history, selectedSeason, currentSeason } = useContext(AppContext);
+    const { players, history, selectedSeason, currentSeason, podiums } = useContext(AppContext);
     const roster = useMemo(() => getPlayersForSeason(players, history, selectedSeason, currentSeason)
         .sort((a, b) => b.pontos - a.pontos || b.winrate - a.winrate), [players, history, selectedSeason, currentSeason]);
     const stats = useMemo(() => profileStats(history, name, selectedSeason), [history, name, selectedSeason]);
     const seasons = useMemo(() => getSeasonOptions(currentSeason).map(season => ({
         season, player: getPlayersForSeason(players, history, season, currentSeason).find(p => p.name === name),
     })), [players, history, currentSeason, name]);
+    const titles = useMemo(() => titlesFor(seasonResults(players, history, currentSeason, podiums), name),
+        [players, history, currentSeason, podiums, name]);
     const player = roster.find(p => p.name === name);
     if (!player) return <main className="rb"><Link to="/">← Ranking</Link>Jogador não encontrado.</main>;
 
@@ -146,6 +149,7 @@ export default function PlayerProfile() {
             <div className="pp-identity">
                 <div className="rb-kicker">{total ? '#' + rank + (official ? ' Oficial' : ' Provisório') : 'Ainda sem partidas'}</div>
                 <h1>{name}</h1>
+                {!!titles.length && <Link className="hf-title" to="/hall-da-fama">♛ {championTitle(titles.length)} · {titles.join(' · ')}</Link>}
                 <p><b>{elo.name}</b> · {rating} PDL</p>
                 <progress aria-label="Progresso no elo" value={next ? rating - base : 1} max={next ? next - base : 1}/>
                 <small>{next ? `Faltam ${next - rating} PDL para ${getElo(next).name}` : 'Elo máximo alcançado'}</small>

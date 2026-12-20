@@ -1,0 +1,52 @@
+.archive { gap: 16px; overflow-wrap: anywhere; }
+.archive .league-title h1 { font-size: clamp(25px, 5.5vw, 72px); }
+.archive .league-heading { margin-bottom: 0; }
+.archive .archive-controls { border-color: var(--glass-border); }
+.archive-controls .rb-line small { margin-right: auto; }
+.archive-fields {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 16px;
+  padding: 0 22px 22px;
+}
+.archive-fields label {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 6px;
+  color: var(--gold); font-size: 13px; font-weight: 600;
+}
+.archive-fields label:last-child { grid-column: span 2; }
+.archive-fields :is(input,select) { color-scheme: dark; width: 100%; min-height: 41px; }
+.archive :disabled { opacity: .55; cursor: not-allowed; }
+.archive-game .rb-line { padding-block: 13px; background: #03091344; border-bottom: 1px solid var(--line); }
+.archive-game time { color: var(--gold); font-weight: bold; font-size: 16px; }
+.archive-game .rb-line small:last-child { margin-left: auto; }
+.archive-teams { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.archive-teams > div { padding: 18px 22px; background: linear-gradient(90deg,#45daa00a,transparent); }
+.archive-teams > div + div { border-left: 1px solid var(--line); background: linear-gradient(270deg,#ff827d0a,transparent); }
+.archive-teams > div > div, .archive-foot, .archive-pages, .archive-pairs { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.archive-teams > div > div:first-child { justify-content: space-between; margin-bottom: 13px; }
+.archive-teams b { text-transform: uppercase; letter-spacing: .14em; font-size: 13px; }
+.archive-teams strong { font-size: 18px; }
+.archive-teams a { background: #ffffff06; border: 1px solid var(--line); padding: 6px 10px; border-radius: 5px; }
+.archive-teams a.archive-selected { color: var(--gold); border-color: var(--primary-color); }
+.archive-foot { justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding: 10px 22px; }
+.archive-foot button { padding: 6px 10px; color: #edaaa7; font-size: 13px; }
+.archive details { flex: 1; font-size: 14px; }
+.archive summary { cursor: pointer; color: var(--dim); }
+.archive-pairs { padding-block: 10px; }
+.archive-pages { justify-content: center; }
+@media(max-width:800px) {
+  .archive-fields { grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0 14px 14px; gap: 12px; }
+  .archive-fields :is(input,select) { padding: 7px 4px; font-size: 13px; }
+  .archive-teams { grid-template-columns: minmax(0,1fr); }
+  .archive-teams > div + div { border-left: none; border-top: 1px solid var(--line); }
+  .archive-teams > div { padding: 14px; }
+  .archive-teams a { padding: 5px 7px; font-size: 14px; }
+  .archive-teams > div > div { gap: 6px; }
+  .archive-foot { padding: 9px 14px; }
+  .archive .rb-line { gap: 8px; }
+  .archive .archive-controls small { order: 3; width: 100%; }
+  .archive .archive-controls button { margin-left: auto; padding-inline: 6px; }
+  .archive .rb-line h2 { font-size: 17px; }
+  .archive-game .rb-line small:last-child { font-size: 12px; }
+  .archive-game time { font-size: 14px; }
+}

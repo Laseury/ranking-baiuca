@@ -168,11 +168,18 @@ export async function handleLobbyButton(ctx, action) {
     }
 
     if (action === 'balanced' || action === 'random') {
-        const res = await mutateLobby(ctx, (lobby) =>
-            isValidCount(lobby.entries.length)
+        const res = await mutateLobby(ctx, (lobby) => {
+            const entries = withPlayers(lobby, state);
+            if (entries.length !== lobby.entries.length ||
+                new Set(entries.map(e => e.player.name)).size !== entries.length ||
+                new Set(entries.map(e => e.discordId)).size !== entries.length ||
+                entries.some(e => !e.discordId || e.discordId.startsWith('unlinked_'))) {
+                return { error: 'Há jogadores ausentes ou repetidos. Confira o lobby antes de sortear.' };
+            }
+            return isValidCount(entries.length)
                 ? { lobby: null }
-                : { error: `Número inválido de jogadores para sortear (${lobby.entries.length}). É necessário 6, 8 ou 10.` },
-        );
+                : { error: `Número inválido de jogadores para sortear (${entries.length}). É necessário 6, 8 ou 10.` };
+        });
         if (res.error) return ctx.fail(res.error);
 
         const entries = withPlayers(res.before, state);

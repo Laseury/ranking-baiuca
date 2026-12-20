@@ -1,5 +1,11 @@
 import { getElo } from './elo.js';
 
+export function matchPoints(value) {
+    const points = Number(value);
+    return (typeof value === 'number' || (typeof value === 'string' && value.trim())) &&
+        Number.isFinite(points) && points >= 0 ? points : 20;
+}
+
 /**
  * Recalculates stats for all players for a specific season from match history.
  */
@@ -30,7 +36,7 @@ export function processPlayersBySeason(players, history, selectedSeason) {
             if (seasonStats[name]) {
                 seasonStats[name].vitorias++;
                 seasonStats[name].total++;
-                seasonStats[name].rating += (match.pontosGanhos || 20);
+                seasonStats[name].rating += matchPoints(match.pontosGanhos);
                 seasonStats[name].streak = [...(seasonStats[name].streak || []), "W"].slice(-5);
                 seasonStats[name].ratingHistory.push(seasonStats[name].rating);
             }
@@ -39,7 +45,7 @@ export function processPlayersBySeason(players, history, selectedSeason) {
             if (seasonStats[name]) {
                 seasonStats[name].derrotas++;
                 seasonStats[name].total++;
-                seasonStats[name].rating = Math.max(0, seasonStats[name].rating - (match.pontosPerdidos || 20));
+                seasonStats[name].rating = Math.max(0, seasonStats[name].rating - matchPoints(match.pontosPerdidos));
                 seasonStats[name].streak = [...(seasonStats[name].streak || []), "L"].slice(-5);
                 seasonStats[name].ratingHistory.push(seasonStats[name].rating);
             }
@@ -112,43 +118,7 @@ export function calculateRankingTrend(players, history, selectedSeason, currentP
     const sortedMatches = [...seasonMatches].sort((a, b) => a.timestamp - b.timestamp);
     const previousMatches = sortedMatches.slice(0, -1);
     
-    const seasonStats = Object.create(null);
-    players.forEach(p => {
-        seasonStats[p.name] = {
-            ...p,
-            vitorias: 0,
-            derrotas: 0,
-            total: 0,
-            rating: 1000
-        };
-    });
-    
-    previousMatches.forEach(match => {
-        match.winners.forEach(name => {
-            if (seasonStats[name]) {
-                seasonStats[name].vitorias++;
-                seasonStats[name].total++;
-                seasonStats[name].rating += (match.pontosGanhos || 20);
-            }
-        });
-        match.losers.forEach(name => {
-            if (seasonStats[name]) {
-                seasonStats[name].derrotas++;
-                seasonStats[name].total++;
-                seasonStats[name].rating = Math.max(0, seasonStats[name].rating - (match.pontosPerdidos || 20));
-            }
-        });
-    });
-    
-    const previousPlayers = Object.values(seasonStats).map(player => {
-        const winrate = player.total > 0 ? ((player.vitorias / player.total) * 100).toFixed(1) : 0;
-        return {
-            ...player,
-            winrate: parseFloat(winrate),
-            pontos: player.rating
-        };
-    });
-    
+    const previousPlayers = processPlayersBySeason(players, previousMatches, selectedSeason);
     previousPlayers.sort((a, b) => {
         if (b.pontos !== a.pontos) {
             return b.pontos - a.pontos;

@@ -1,0 +1,79 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function member() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password';
+    }
+    function active() {
+      return get(/databases/$(database)/documents/config/season_settings).data.currentSeason;
+    }
+    function validStats(p) {
+      return p.rating is int && p.rating >= 0
+        && p.total is int && p.vitorias is int && p.derrotas is int
+        && p.vitorias >= 0 && p.derrotas >= 0 && p.total == p.vitorias + p.derrotas
+        && p.streak is list && p.streak.size() <= 5 && p.streak.hasOnly(['W','L']);
+    }
+
+    match /players/{id} {
+      allow read: if member();
+      allow create: if member()
+        && request.resource.data.keys().hasOnly(['name','total','vitorias','derrotas','rating','streak'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0
+        && validStats(request.resource.data)
+        && request.resource.data.rating == 1000 && request.resource.data.total == 0
+        && request.resource.data.streak.size() == 0;
+      allow update: if member() && validStats(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['total','vitorias','derrotas','rating','streak']);
+    }
+
+    match /history/{id} {
+      allow read: if member();
+      allow create: if member() && validMatch(request.resource.data);
+      allow delete: if member() && resource.data.season == active();
+
+      function validMatch(m) {
+        return m.keys().hasOnly(['date','timestamp','winners','losers','pontosGanhos',
+          'pontosPerdidos','season','createdBy','changes'])
+          && m.season == active() && m.date is string && m.timestamp is int
+          && m.winners is list && m.losers is list
+          && m.winners.size() > 0 && m.losers.size() > 0
+          && !m.winners.hasAny(m.losers)
+          && m.winners.toSet().size() == m.winners.size()
+          && m.losers.toSet().size() == m.losers.size()
+          && m.pontosGanhos is int && m.pontosGanhos >= 18 && m.pontosGanhos <= 27
+          && m.pontosPerdidos == m.pontosGanhos && m.changes is map
+          && m.createdBy == request.auth.token.email.split('@')[0];
+      }
+    }
+
+    match /season_calendar/{season} {
+      function dateOrEmpty(value) {
+        return value is string && (value == '' || value.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'));
+      }
+      allow read: if member();
+      allow create, update: if member() && season.matches('Season [1-9][0-9]*')
+        && request.resource.data.keys().hasOnly(['start', 'end'])
+        && dateOrEmpty(request.resource.data.start) && dateOrEmpty(request.resource.data.end)
+        && (request.resource.data.start == '' || request.resource.data.end == ''
+            || request.resource.data.start <= request.resource.data.end);
+    }
+
+    match /config/season_settings {
+      function validPodium() {
+        let old = resource.data.get('podiums', {});
+        let next = request.resource.data.get('podiums', {});
+        let season = resource.data.currentSeason;
+        return next == old || (!(season in old) && next.diff(old).affectedKeys().hasOnly([season])
+          && next[season] is list && next[season].size() <= 3);
+      }
+      allow get: if member();
+      allow update: if member()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentSeason','podiums'])
+        && validPodium()
+        && request.resource.data.currentSeason == 'Season ' + string(int(resource.data.currentSeason.split(' ')[1]) + 1);
+    }
+
+    // Tudo que não foi liberado acima, incluindo bot_*, permanece privado.
+  }
+}

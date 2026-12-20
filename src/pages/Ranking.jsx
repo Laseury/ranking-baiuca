@@ -1,10 +1,14 @@
+import Emblem from '../components/Emblem';
 import SeasonSelector from '../components/SeasonSelector';
 import { useContext, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { AppContext } from '../context/AppContext';
+import { AppContext } from '../context/AppState';
 import './Ranking.css';
+import PlayerAvatar from '../components/PlayerAvatar';
+import './ClassicRanking.css';
 import Sparkline from '../components/Sparkline';
-import { getPlayersForSeason, getSeasonOptions, calculateRankingTrend, calculateAchievements } from '../utils/season';
+import { getPlayersForSeason, calculateRankingTrend, calculateAchievements } from '../utils/season';
+import { seasonResults, championTitle, titlesFor } from '../utils/competition';
 
 import Swal from 'sweetalert2';
 
@@ -54,72 +58,94 @@ function Crest({ place }) {
     );
 }
 
-function Standings({ official, provisional, trends, badges }) {
-    const [query, setQuery] = useState('');
-    const [tier, setTier] = useState('');
-    const [cards, setCards] = useState(false);
-    const [group, setGroup] = useState(null);
-    const active = group ?? (official.length ? 'Oficial' : 'Provisório');
-    const groups = { Oficial: official, Provisório: provisional };
-    const tiers = new Set([...official, ...provisional].map(p => p.elo.name));
-    const visible = groups[active].filter(p => (!tier || tier === p.elo.name) &&
-        p.name.toLowerCase().includes(query.trim().toLowerCase()));
-
+function Award({ type }) {
     return (
-        <section className="rb-panel rb-board">
-            <div className="rb-line">
-                <h2>Classificação</h2>
-                <button onClick={() => setCards(!cards)} aria-pressed={cards}>{cards ? 'Ver lista' : 'Ver cartões'}</button>
-            </div>
-            <div className="rb-tools">
-                <div className="rb-tabs">
-                    {Object.entries(groups).map(([label, list]) => (
-                        <button key={label} aria-pressed={active === label} onClick={() => setGroup(label)}>
-                            {label} <small>{list.length}</small>
-                        </button>
-                    ))}
-                </div>
-                <input type="search" aria-label="Buscar jogador" placeholder="Buscar jogador" value={query} onChange={e => setQuery(e.target.value)}/>
-                <select aria-label="Filtrar por elo" value={tier} onChange={e => setTier(e.target.value)}>
-                    <option value="">Todos os elos</option>
-                    {[...tiers].map(t => <option key={t}>{t}</option>)}
-                </select>
-            </div>
-            <div className={cards ? 'rb-cards' : 'rb-list'}>
-                <div className="rb-row rb-columns" aria-hidden="true">
-                    <span>Pos.</span><span>Jogador</span><span>Jogos</span><span>V / D</span>
-                    <span>Vitórias %</span><span>Últimas 5</span><span>PDL</span>
-                </div>
-                {visible.map(p => {
-                    const delta = trends[p.name];
-                    const medals = badges.get(p.id);
-                    return (
-                        <Link className="rb-row" key={p.id} to={profile(p.name)}>
-                            <span className="rb-place">#{p.position}
-                                {!!delta && <small className={delta > 0 ? 'rb-win' : 'rb-loss'}>{delta > 0 ? '▲' : '▼'}{Math.abs(delta)}</small>}
-                            </span>
-                            <span className="rb-person"><b>{p.name}</b>
-                                <small>{p.elo.name} {medals.length > 0 && <span title={medals.map(m => m.name).join(', ')}>{medals.slice(0, 2).map(m => m.icon).join('')}</span>}</small>
-                            </span>
-                            <span className="rb-games">{p.total}</span>
-                            <span className="rb-record"><span className="rb-win">{p.vitorias}V</span> {p.derrotas}D</span>
-                            <span className="rb-rate">{p.total ? percent(p) : '—'}</span>
-                            <span className="rb-form">{p.streak.map((v, i) =>
-                                <i key={i} className={v === 'W' ? 'rb-win' : 'rb-loss'}>{v === 'W' ? 'V' : 'D'}</i>
-                            )}{!p.total && '—'}</span>
-                            <strong>{p.pontos}<small> PDL</small></strong>
-                        </Link>
-                    );
-                })}
-            </div>
-            {!visible.length && <p className="rb-note">{groups[active].length ? 'Nenhum jogador corresponde aos filtros.' : 'Nenhum jogador nesta categoria.'}</p>}
-            <p className="rb-note">A partir de 10 partidas, o jogador entra no ranking oficial.</p>
-        </section>
+        <svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" strokeLinecap="round">
+            {type === 'MVP' ? <>
+                <path fill="currentColor" fillOpacity=".19" d="m7 16 14 13 11-19 11 19 14-13-6 29H13Z"/>
+                <path d="M14 51h36M18 55h28M32 26l5 7-5 7-5-7Z"/>
+                {[7,32,57].map(x => <circle key={x} cx={x} cy={x === 32 ? 7 : 13} r="2"/>)}
+            </> : type === 'Taxa' ? <>
+                <path d="M38 9A24 24 0 1 0 54 25M36 19a14 14 0 1 0 8 8M31 33l18-18m-6 6V12l10-9v9h9l-10 9Z"/>
+                <circle cx="31" cy="33" r="4"/>
+            </> : <>
+                <path d="M17 42Q6 39 10 24C16 0 48 0 54 24q4 15-7 18l-3 11-12 5-12-5Z"/>
+                <path fill="currentColor" d="M17 26q0 14 10 6Zm30 0q0 14-10 6ZM32 36l-2 5h4Z"/>
+                <path d="M26 47v7m6-6v8m6-9v7"/>
+            </>}
+        </svg>
     );
 }
 
+function Standings({ official, provisional, trends, badges, seasons }) {
+    const [query, setQuery] = useState('');
+    const [tier, setTier] = useState('');
+    const [cards, setCards] = useState(false);
+    const tiers = new Map([...official, ...provisional].map(p => [p.elo.name, p.elo.icon]));
+    const groups = [
+        { title: 'Ranking Oficial', list: official, hint: '10 ou mais partidas' },
+        { title: 'Ranking Provisório', list: provisional, hint: 'Menos de 10 partidas' },
+    ];
+
+    return <>
+        <div className="league-filters">
+            <input type="search" aria-label="Buscar jogador" placeholder="Buscar jogador..." value={query} onChange={e => setQuery(e.target.value)}/>
+            <div className="league-tiers" role="group" aria-label="Filtrar por elo">
+                <button aria-pressed={!tier} onClick={() => setTier('')}>Todos</button>
+                {[...tiers].map(([name, icon]) => <button key={name} aria-pressed={tier === name}
+                    onClick={() => setTier(tier === name ? '' : name)}>{icon} {name}</button>)}
+            </div>
+            <button onClick={() => setCards(!cards)} aria-pressed={cards}>{cards ? 'Ver tabela' : 'Ver cartões'}</button>
+        </div>
+        {groups.map(({ title, list, hint }, i) => {
+            const visible = list.filter(p => (!tier || tier === p.elo.name) &&
+                p.name.toLowerCase().includes(query.trim().toLowerCase()));
+            return <section key={title} className="league-board" aria-label={title}>
+                <div className="league-heading"><h2>{title}</h2><small>{hint}</small></div>
+                <div className="rb-panel">
+                    <div className={cards ? 'rb-cards' : 'rb-list'}>
+                        <div className="rb-row rb-columns" aria-hidden="true">
+                            <span>Pos.</span><span>Jogador</span><span>Jogos</span><span>Vitórias / Derrotas</span>
+                            <span>Winrate</span><span>Pontos</span><span>Últimas 5</span>
+                        </div>
+                        {visible.map(p => {
+                            const delta = trends[p.name];
+                            const medals = badges.get(p.id);
+                            const titles = titlesFor(seasons, p.name);
+                            return <Link className="rb-row" data-place={i ? undefined : p.position} key={p.id} to={profile(p.name)}>
+                                <span className="rb-place">#{p.position}
+                                    {!!delta && <small className={delta > 0 ? 'rb-win' : 'rb-loss'}>{delta > 0 ? '▲' : '▼'}{Math.abs(delta)}</small>}
+                                </span>
+                                <span className="rb-person">
+                                    <PlayerAvatar name={p.name} elo={p.elo}/>
+                                    <span className="league-nick"><b>{p.name}</b><small>{p.elo.icon} {p.elo.name}</small>
+                                        {!!titles.length && <small className="hf-title" title={titles.join(', ')}>♛ {championTitle(titles.length)}</small>}
+                                    </span>
+                                    <span className="league-badges" title={medals.map(m => m.name).join(', ')}>
+                                        {medals.slice(0, 3).map(m => m.icon).join(' ')}{medals.length > 3 && ' +' + (medals.length - 3)}
+                                    </span>
+                                </span>
+                                <span className="rb-games">{p.total}</span>
+                                <span className="rb-record"><b className="rb-win">{p.vitorias}V</b> / <b className="rb-loss">{p.derrotas}D</b></span>
+                                <span className="rb-rate">{p.total ? percent(p) : '—'}
+                                    {p.total > 0 && <i style={{ width: p.winrate + '%' }}/>}</span>
+                                <strong>{p.pontos}<small> PDL</small></strong>
+                                <span className="rb-form">{p.streak.map((v, j) =>
+                                    <i key={j} className={v === 'W' ? 'rb-win' : 'rb-loss'}>{v === 'W' ? 'V' : 'D'}</i>
+                                )}{!p.total && '—'}</span>
+                            </Link>;
+                        })}
+                    </div>
+                    {!visible.length && <p className="rb-note">{list.length ? 'Nenhum jogador corresponde aos filtros.' :
+                        i ? 'Nenhum jogador provisório.' : 'A classificação oficial começa com 10 partidas por jogador.'}</p>}
+                </div>
+            </section>;
+        })}
+    </>;
+}
+
 export default function Ranking() {
-    const { players, history, currentSeason, selectedSeason, changeSeason } = useContext(AppContext);
+    const { players, history, currentSeason, selectedSeason, changeSeason, podiums } = useContext(AppContext);
     const [showAchievementsLibrary, setShowAchievementsLibrary] = useState(false);
     const matches = useMemo(() => history.filter(m => (m.season || 'Season 1') === selectedSeason), [history, selectedSeason]);
     const ranked = useMemo(() => getPlayersForSeason(players, matches, selectedSeason, currentSeason).sort(byPoints),
@@ -127,28 +153,25 @@ export default function Ranking() {
     const positions = list => list.map((p, index) => ({ ...p, position: index + 1 }));
     const official = positions(ranked.filter(p => p.total >= 10));
     const provisional = positions(ranked.filter(p => p.total < 10));
-    const podium = [...official, ...provisional.filter(p => p.total)].slice(0, 3);
-    const highlights = [
-        ['Melhor aproveitamento oficial', official, 'winrate', '%'],
-        ['Mais vitórias', ranked, 'vitorias', ' V'],
-        ['Mais derrotas', ranked, 'derrotas', ' D'],
-    ].flatMap(([label, group, metric, unit]) => {
-        const best = Math.max(0, ...group.map(p => p[metric]));
-        if (!best) return [];
-        const leaders = group.filter(p => p[metric] === best);
-        return [{ label, leaders, value: best.toLocaleString('pt-BR') + unit }];
-    });
+    const seasons = useMemo(() => seasonResults(players, history, currentSeason, podiums), [players, history, currentSeason, podiums]);
+    const podium = seasons.find(s => s.season === selectedSeason)?.podium ?? [];
+    const bestRate = official.length ? Math.max(...official.map(p => p.winrate)) : null;
+    const maxLosses = Math.max(0, ...ranked.map(p => p.derrotas));
+    const awards = [
+        { type: 'MVP', title: selectedSeason === currentSeason ? 'MVP atual' : 'MVP da temporada',
+            leaders: podium.slice(0, 1), value: podium.length ? podium[0].pontos + ' PDL' + (official.length ? '' : ' · Provisório') : 'Aguardando partida' },
+        { type: 'Taxa', title: 'Maior winrate', leaders: official.filter(p => p.winrate === bestRate),
+            value: bestRate === null ? 'Mínimo de 10 partidas' : bestRate.toLocaleString('pt-BR') + '% de vitórias' },
+        { type: 'Derrotas', title: 'Mais derrotas', leaders: ranked.filter(p => maxLosses && p.derrotas === maxLosses),
+            value: maxLosses + (maxLosses === 1 ? ' derrota' : ' derrotas') },
+    ];
     const trends = useMemo(() => calculateRankingTrend(players, matches, selectedSeason, ranked),
         [players, matches, selectedSeason, ranked]);
     const badges = useMemo(() => new Map(ranked.map(p => [p.id, calculateAchievements(p, ranked, matches, selectedSeason)])),
         [ranked, matches, selectedSeason]);
     const distribution = new Map();
     for (const p of ranked) distribution.set(p.elo.name, (distribution.get(p.elo.name) || 0) + 1);
-    const champions = useMemo(() => getSeasonOptions(currentSeason).slice(1).flatMap(season => {
-        const list = getPlayersForSeason(players, history, season, currentSeason).sort(byPoints);
-        const winner = list.find(p => p.total >= 10) || list.find(p => p.total);
-        return winner ? [{ ...winner, season }] : [];
-    }), [players, history, currentSeason]);
+    const champions = seasons.filter(s => s.closed && s.podium.length).map(s => ({ ...s.podium[0], season: s.season }));
 
     const handleNextSeason = async () => {
         const { value: code } = await Swal.fire({
@@ -167,8 +190,8 @@ export default function Ranking() {
             const newSeasonName = `Season ${nextSeasonNum + 1}`;
             try {
                 await changeSeason(newSeasonName);
-            } catch {
-                Swal.fire('Erro', 'Não foi possível iniciar a nova temporada.', 'error');
+            } catch (error) {
+                Swal.fire('Erro', error.code ? 'Não foi possível iniciar a nova temporada.' : error.message, 'error');
                 return;
             }
             Swal.fire('Sucesso!', `Iniciada a ${newSeasonName}`, 'success');
@@ -179,19 +202,34 @@ export default function Ranking() {
 
 
     return (
-        <main className="rb">
-            <section className="rb-hero">
-                <div className="rb-kicker">League of Legends</div>
-                <h1>Ranking Baiuca</h1>
-                <p><b>{matches.length}</b> partidas <em>◆</em> <b>{ranked.filter(p => p.total).length}</b> jogadores ativos</p>
-                <div className="rb-actions">
-                    <SeasonSelector />
+        <main className="rb league">
+            <header className="league-title">
+                <Emblem/>
+                <h1>League <span>of</span> Legends</h1>
+                <p>Ranking competitivo · Baiuca</p>
+                <div className="league-actions">
+                    <SeasonSelector/>
+                    <span>{matches.length} partidas · {ranked.filter(p => p.total).length} ativos</span>
                     <Link to="/matchmaker">Organizar partida ↗</Link>
                 </div>
+            </header>
+            <section className="league-awards" aria-label="Destaques da temporada">
+                {awards.map(({ type, title, leaders, value }) => (
+                    <div key={type} className="league-award">
+                        <Award type={type}/>
+                        <div><h2>{title}</h2>
+                            <b>{leaders.length ? leaders.map(p => <Link key={p.id} to={profile(p.name)}>{p.name}</Link>) : '—'}</b>
+                            <small>{value}</small>
+                        </div>
+                    </div>
+                ))}
             </section>
+            <Standings key={selectedSeason} {...{ official, provisional, trends, badges, seasons }}/>
+            <div className="league-heading"><h2>Pódio dos melhores</h2><small>Top 3 da temporada</small></div>
             <section className="rb-podium" aria-label="Pódio da temporada">
                 {podium.map((p, i) => (
                     <Link to={profile(p.name)} key={p.id}>
+                        <PlayerAvatar name={p.name} elo={p.elo}/>
                         <Crest place={i + 1}/>
                         <div><small>{p.elo.name} · {p.total < 10 ? 'Provisório' : 'Oficial'}</small>
                             <b>{p.name}</b><span>{percent(p)} de vitórias</span></div>
@@ -200,9 +238,7 @@ export default function Ranking() {
                 ))}
                 {!podium.length && <p className="rb-note">Pódio em aberto · A primeira partida define as posições iniciais.</p>}
             </section>
-            <div className="rb-grid">
-                <Standings key={selectedSeason} {...{ official, provisional, trends, badges }}/>
-                <aside>
+            <aside className="league-extra">
                     <section className="rb-panel">
                         <div className="rb-line"><h2>Últimas partidas</h2><Link to="/history">Histórico ↗</Link></div>
                         {!matches.length && <p className="rb-note">Nenhuma partida nesta temporada.</p>}
@@ -214,27 +250,15 @@ export default function Ranking() {
                             </article>
                         ))}
                     </section>
-                    {highlights.length > 0 && <section className="rb-panel rb-highlights">
-                        <div className="rb-line"><h2>Destaques</h2></div>
-                        {highlights.map(({ label, leaders, value }) => (
-                            <div className="rb-line" key={label}>
-                                <span><small>{label}</small><b>{leaders.map(p => (
-                                    <Link key={p.id} to={profile(p.name)}>{p.name}</Link>
-                                ))}</b></span>
-                                <strong>{value}</strong>
-                            </div>
-                        ))}
-                    </section>}
                     <section className="rb-panel">
                         <div className="rb-line"><h2>Distribuição de elos</h2><small>{ranked.length} jogadores</small></div>
                         {[...distribution].map(([name, count]) => (
                             <div key={name} className="rb-bar">{name}<meter min="0" max={ranked.length} value={count} aria-label={name}/>{count}</div>
                         ))}
                     </section>
-                </aside>
-            </div>
+            </aside>
             {champions.length > 0 && <section className="rb-panel">
-                <div className="rb-line"><h2>Galeria de campeões</h2></div>
+                <div className="rb-line"><h2>Galeria de campeões</h2><Link to="/hall-da-fama">Hall da Fama ↗</Link></div>
                 {champions.map(p => <div className="rb-line" key={p.season}>
                     <span>{p.season}</span><b>{p.name}</b><span>{p.elo.name} · {percent(p)} · {p.pontos} PDL</span>
                 </div>)}

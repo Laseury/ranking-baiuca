@@ -1,4 +1,3 @@
-import React from 'react';
 import PlayerRow from './PlayerRow';
 import PlayerCard from './PlayerCard';
 

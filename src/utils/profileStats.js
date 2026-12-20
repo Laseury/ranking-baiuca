@@ -1,3 +1,5 @@
+import { matchPoints } from './season.js';
+
 const week = 7 * 24 * 60 * 60 * 1000;
 const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' });
 const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -37,8 +39,8 @@ export function profileStats(history, name, season, now = Date.now()) {
         const rivals = won ? m.losers : m.winners;
         const before = rating(name);
         const underdog = played && average(team) < average(rivals);
-        for (const n of m.winners) ratings.set(n, rating(n) + (m.pontosGanhos || 20));
-        for (const n of m.losers) ratings.set(n, Math.max(0, rating(n) - (m.pontosPerdidos || 20)));
+        for (const n of m.winners) ratings.set(n, rating(n) + matchPoints(m.pontosGanhos));
+        for (const n of m.losers) ratings.set(n, Math.max(0, rating(n) - matchPoints(m.pontosPerdidos)));
         if (!played) continue;
 
         const partners = team.filter(n => n !== name);

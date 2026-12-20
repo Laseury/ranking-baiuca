@@ -1,9 +1,8 @@
-import React, { useContext } from 'react';
+import { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import Streak from './Streak';
 import PlayerAvatar from './PlayerAvatar';
-import Sparkline from './Sparkline';
-import { AppContext } from '../context/AppContext';
+import { AppContext } from '../context/AppState';
 import { calculateAchievements } from '../utils/season';
 
 function PlayerRow({ player, index, isOfficial, trend, playersList }) {

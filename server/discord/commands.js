@@ -80,7 +80,7 @@ async function runDraft(ctx, mode) {
 
     const match = await createMatch(ctx.guildId, mode, state.currentSeason, result.entries, ctx.userId);
     const message = await ctx.send(buildMatchMessage(match));
-    await setMatchMessage(match.id, message.channel_id, message.id);
+    if (match.status === 'pending') await setMatchMessage(match.id, message.channel_id, message.id);
 }
 
 const draftOption = {
