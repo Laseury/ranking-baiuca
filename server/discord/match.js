@@ -1,3 +1,4 @@
+import { resolveSeason } from '../../src/utils/season.js';
 import { col, db } from './firebase.js';
 import { readHistory, toSeasonPlayers } from './data.js';
 import { balancedDraft, randomDraft } from './draft.js';
@@ -185,7 +186,8 @@ export async function castVote(matchId, discordId, vote) {
 
         if (winner) {
             const configSnap = await tx.get(col.config.doc('season_settings'));
-            const currentSeason = configSnap.data()?.currentSeason || 'Season 1';
+            const currentSeason = resolveSeason(configSnap.data()?.currentSeason);
+            if (match.season && match.season !== currentSeason) return { kind: 'old_season' };
             const playerSnaps = await tx.getAll(...match.players.map((p) => col.players.doc(p.playerId)));
             const players = playerSnaps.filter((s) => s.exists).map((s) => ({ id: s.id, ...s.data() }));
             const season = toSeasonPlayers(players, history, currentSeason);
@@ -217,6 +219,8 @@ export async function forceCancel(matchId) {
 /** Mensagem privada para cada resultado de voto. */
 export function describeOutcome(outcome, vote) {
     switch (outcome.kind) {
+        case 'old_season':
+            return 'Partida de outra temporada. Cancele e crie uma nova partida.';
         case 'not_found':
             return 'Partida não encontrada.';
         case 'closed':

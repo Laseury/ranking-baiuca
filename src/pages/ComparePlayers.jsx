@@ -1,3 +1,4 @@
+import SeasonSelector from '../components/SeasonSelector';
 import React, { useContext, useState, useMemo, useEffect } from 'react';
 import { AppContext } from '../context/AppContext';
 import { getPlayersForSeason, calculateAchievements } from '../utils/season';
@@ -5,7 +6,7 @@ import Streak from '../components/Streak';
 import { Link } from 'react-router-dom';
 
 function ComparePlayers() {
-    const { players, history, currentSeason } = useContext(AppContext);
+    const { players, history, selectedSeason, currentSeason } = useContext(AppContext);
 
     const [playerAName, setPlayerAName] = useState('');
     const [playerBName, setPlayerBName] = useState('');
@@ -18,21 +19,21 @@ function ComparePlayers() {
     }, [players, playerAName, playerBName]);
 
     const seasonPlayers = useMemo(() => {
-        return getPlayersForSeason(players, history, currentSeason, currentSeason);
-    }, [players, history, currentSeason]);
+        return getPlayersForSeason(players, history, selectedSeason, currentSeason);
+    }, [players, history, selectedSeason, currentSeason]);
 
     const playerA = useMemo(() => seasonPlayers.find(p => p.name === playerAName), [seasonPlayers, playerAName]);
     const playerB = useMemo(() => seasonPlayers.find(p => p.name === playerBName), [seasonPlayers, playerBName]);
 
-    const badgesA = useMemo(() => playerA ? calculateAchievements(playerA, seasonPlayers, history, currentSeason) : [], [playerA, seasonPlayers, history, currentSeason]);
-    const badgesB = useMemo(() => playerB ? calculateAchievements(playerB, seasonPlayers, history, currentSeason) : [], [playerB, seasonPlayers, history, currentSeason]);
+    const badgesA = useMemo(() => playerA ? calculateAchievements(playerA, seasonPlayers, history, selectedSeason) : [], [playerA, seasonPlayers, history, selectedSeason]);
+    const badgesB = useMemo(() => playerB ? calculateAchievements(playerB, seasonPlayers, history, selectedSeason) : [], [playerB, seasonPlayers, history, selectedSeason]);
 
     // Extended H2H and shared match stats
     const h2hStats = useMemo(() => {
         if (!playerAName || !playerBName || playerAName === playerBName) return null;
 
         const seasonMatches = history.filter(m =>
-            m.season === currentSeason || (!m.season && currentSeason === 'Season 1')
+            m.season === selectedSeason || (!m.season && selectedSeason === 'Season 1')
         );
 
         let winsA_againstB = 0;
@@ -116,7 +117,7 @@ function ComparePlayers() {
             peakA,
             peakB,
         };
-    }, [history, currentSeason, playerAName, playerBName, playerA, playerB]);
+    }, [history, selectedSeason, playerAName, playerBName, playerA, playerB]);
 
     const renderCompareBar = (label, icon, valA, valB, format = (v) => v) => {
         const sum = valA + valB;
@@ -142,6 +143,7 @@ function ComparePlayers() {
         <div className="fade-in">
             <header>
                 <h1>COMPARAÇÃO <span>DIRETA</span></h1>
+                <SeasonSelector />
                 <p className="subtitle">Selecione dois jogadores para comparar suas estatísticas</p>
             </header>
 

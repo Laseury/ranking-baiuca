@@ -1,10 +1,11 @@
+import SeasonSelector from '../components/SeasonSelector';
 import React, { useContext, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
 import { calculateTeamSynergies } from '../utils/season';
 
 function History() {
-    const { history, players, currentSeason, deleteMatch } = useContext(AppContext);
+    const { history, players, currentSeason, selectedSeason, deleteMatch } = useContext(AppContext);
     const [deletingId, setDeletingId] = useState(null);
     const [dateFilter, setDateFilter] = useState('');
     const [playerFilter, setPlayerFilter] = useState('');
@@ -35,8 +36,8 @@ function History() {
     };
 
     const filteredHistory = history.filter(match => {
-        const matchSeason = match.season === currentSeason || (!match.season && currentSeason === 'Season 1');
-        const matchDate = dateFilter ? match.date === dateFilter : true;
+        const matchSeason = (match.season || 'Season 1') === selectedSeason;
+        const matchDate = !dateFilter.trim() || match.date?.split(/[\s,]+/)[0] === dateFilter.trim();
         const matchPlayer = playerFilter ? (match.winners.includes(playerFilter) || match.losers.includes(playerFilter)) : true;
         return matchSeason && matchDate && matchPlayer;
     });
@@ -46,9 +47,7 @@ function History() {
             <div className="history-header">
                 <div>
                     <h1>📜 Histórico de Partidas</h1>
-                    <p className="subtitle" style={{ textAlign: 'left', margin: 0 }}>
-                        Acompanhe os resultados da {currentSeason?.replace('Season', 'Temporada') || 'Temporada Atual'} (mais recente).
-                    </p>
+                    <SeasonSelector />
                 </div>
                 <button className="btn win-btn" style={{ width: 'auto' }} onClick={() => navigate('/matchmaker')}>Nova Partida</button>
             </div>
@@ -135,7 +134,7 @@ function History() {
                                                 <button
                                                     className="delete-match-btn"
                                                     title="Excluir partida e devolver os pontos"
-                                                    disabled={deletingId !== null}
+                                                    disabled={selectedSeason !== currentSeason || deletingId !== null}
                                                     onClick={() => handleDelete(match)}
                                                 >
                                                     {deletingId === match.id ? '…' : '🗑️'}

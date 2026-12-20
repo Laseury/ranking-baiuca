@@ -1,8 +1,9 @@
-import React, { useContext, useEffect, useState, useMemo } from 'react';
+import SeasonSelector from '../components/SeasonSelector';
+import { useContext, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { AppContext } from '../context/AppContext';
-import RankingTable from '../components/RankingTable';
-import PlayerAvatar from '../components/PlayerAvatar';
+import './Ranking.css';
+import Sparkline from '../components/Sparkline';
 import { getPlayersForSeason, getSeasonOptions, calculateRankingTrend, calculateAchievements } from '../utils/season';
 
 import Swal from 'sweetalert2';
@@ -36,80 +37,118 @@ const allAchievementsList = [
     { id: 'collector', icon: '💎', name: 'Colecionador', desc: 'Detentor de 4 ou mais medalhas/títulos ativos simultaneamente!' }
 ];
 
-function Ranking() {
-    const { players, history, currentSeason, changeSeason } = useContext(AppContext);
-    const selectedSeason = currentSeason;
-    const [officialPlayers, setOfficialPlayers] = useState([]);
-    const [provisionalPlayers, setProvisionalPlayers] = useState([]);
-    const [isMobileView, setIsMobileView] = useState(window.innerWidth <= 768);
-    const [searchTerm, setSearchTerm] = useState('');
-    const [selectedEloFilter, setSelectedEloFilter] = useState('All');
+const profile = name => '/player/' + encodeURIComponent(name);
+const byPoints = (a, b) => b.pontos - a.pontos || b.winrate - a.winrate;
+const percent = p => p.winrate.toLocaleString('pt-BR') + '%';
+
+function Crest({ place }) {
+    return (
+        <svg className="rb-crest" viewBox="0 0 84 72" aria-hidden="true">
+            <g stroke="currentColor" fill="none" strokeWidth="1.6">
+                <path d="M19 17 42 5l23 12-4 31-19 18-19-18Z" fill="currentColor" fillOpacity=".1"/>
+                <path d="M24 20 42 11l18 9-3 26-15 14-15-14Z"/>
+                <path d="m19 25-16-7 8 14 9 4M65 25l16-7-8 14-9 4M21 41l-9-4 11 13M63 41l9-4-11 13"/>
+            </g>
+            <text x="42" y="44" textAnchor="middle" fill="currentColor" fontFamily="Georgia" fontSize="26" fontWeight="bold">{place}</text>
+        </svg>
+    );
+}
+
+function Standings({ official, provisional, trends, badges }) {
+    const [query, setQuery] = useState('');
+    const [tier, setTier] = useState('');
+    const [cards, setCards] = useState(false);
+    const [group, setGroup] = useState(null);
+    const active = group ?? (official.length ? 'Oficial' : 'Provisório');
+    const groups = { Oficial: official, Provisório: provisional };
+    const tiers = new Set([...official, ...provisional].map(p => p.elo.name));
+    const visible = groups[active].filter(p => (!tier || tier === p.elo.name) &&
+        p.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+    return (
+        <section className="rb-panel rb-board">
+            <div className="rb-line">
+                <h2>Classificação</h2>
+                <button onClick={() => setCards(!cards)} aria-pressed={cards}>{cards ? 'Ver lista' : 'Ver cartões'}</button>
+            </div>
+            <div className="rb-tools">
+                <div className="rb-tabs">
+                    {Object.entries(groups).map(([label, list]) => (
+                        <button key={label} aria-pressed={active === label} onClick={() => setGroup(label)}>
+                            {label} <small>{list.length}</small>
+                        </button>
+                    ))}
+                </div>
+                <input type="search" aria-label="Buscar jogador" placeholder="Buscar jogador" value={query} onChange={e => setQuery(e.target.value)}/>
+                <select aria-label="Filtrar por elo" value={tier} onChange={e => setTier(e.target.value)}>
+                    <option value="">Todos os elos</option>
+                    {[...tiers].map(t => <option key={t}>{t}</option>)}
+                </select>
+            </div>
+            <div className={cards ? 'rb-cards' : 'rb-list'}>
+                <div className="rb-row rb-columns" aria-hidden="true">
+                    <span>Pos.</span><span>Jogador</span><span>Jogos</span><span>V / D</span>
+                    <span>Vitórias %</span><span>Últimas 5</span><span>PDL</span>
+                </div>
+                {visible.map(p => {
+                    const delta = trends[p.name];
+                    const medals = badges.get(p.id);
+                    return (
+                        <Link className="rb-row" key={p.id} to={profile(p.name)}>
+                            <span className="rb-place">#{p.position}
+                                {!!delta && <small className={delta > 0 ? 'rb-win' : 'rb-loss'}>{delta > 0 ? '▲' : '▼'}{Math.abs(delta)}</small>}
+                            </span>
+                            <span className="rb-person"><b>{p.name}</b>
+                                <small>{p.elo.name} {medals.length > 0 && <span title={medals.map(m => m.name).join(', ')}>{medals.slice(0, 2).map(m => m.icon).join('')}</span>}</small>
+                            </span>
+                            <span className="rb-games">{p.total}</span>
+                            <span className="rb-record"><span className="rb-win">{p.vitorias}V</span> {p.derrotas}D</span>
+                            <span className="rb-rate">{p.total ? percent(p) : '—'}</span>
+                            <span className="rb-form">{p.streak.map((v, i) =>
+                                <i key={i} className={v === 'W' ? 'rb-win' : 'rb-loss'}>{v === 'W' ? 'V' : 'D'}</i>
+                            )}{!p.total && '—'}</span>
+                            <strong>{p.pontos}<small> PDL</small></strong>
+                        </Link>
+                    );
+                })}
+            </div>
+            {!visible.length && <p className="rb-note">{groups[active].length ? 'Nenhum jogador corresponde aos filtros.' : 'Nenhum jogador nesta categoria.'}</p>}
+            <p className="rb-note">A partir de 10 partidas, o jogador entra no ranking oficial.</p>
+        </section>
+    );
+}
+
+export default function Ranking() {
+    const { players, history, currentSeason, selectedSeason, changeSeason } = useContext(AppContext);
     const [showAchievementsLibrary, setShowAchievementsLibrary] = useState(false);
-
-    // Calculate ranking trend map
-    const trends = useMemo(() => {
-        let processedPlayers = getPlayersForSeason(players, history, selectedSeason, currentSeason);
-        processedPlayers.sort((a, b) => {
-            if (b.pontos !== a.pontos) return b.pontos - a.pontos;
-            return b.winrate - a.winrate;
-        });
-        return calculateRankingTrend(players, history, selectedSeason, processedPlayers);
-    }, [players, history, selectedSeason, currentSeason]);
-
-    // Calculate champions dynamically for Hall of Fame
-    const champions = useMemo(() => {
-        const seasonOptions = getSeasonOptions(currentSeason);
-        const list = [];
-        seasonOptions.forEach(season => {
-            const seasonMatches = history.filter(m => 
-                m.season === season || (!m.season && season === 'Season 1')
-            );
-            if (seasonMatches.length > 0) {
-                const processed = getPlayersForSeason(players, history, season, currentSeason);
-                processed.sort((a, b) => {
-                    if (b.pontos !== a.pontos) return b.pontos - a.pontos;
-                    return b.winrate - a.winrate;
-                });
-                
-                const champ = processed[0];
-
-                if (champ && champ.total > 0) {
-                    list.push({
-                        season: season.replace('Season', 'Temporada'),
-                        name: champ.name,
-                        pdl: champ.pontos,
-                        winrate: champ.winrate,
-                        total: champ.total,
-                        elo: champ.elo
-                    });
-                }
-            }
-        });
-        return list;
-    }, [players, history, currentSeason]);
-
-    useEffect(() => {
-        const handleResize = () => {
-            // Só atualiza automaticamente se o usuário ainda não tiver "forçado" uma visão
-        };
-        window.addEventListener('resize', handleResize);
-        return () => window.removeEventListener('resize', handleResize);
-    }, []);
-
-
-    useEffect(() => {
-        let processedPlayers = getPlayersForSeason(players, history, selectedSeason, currentSeason);
-
-        processedPlayers.sort((a, b) => {
-            if (b.pontos !== a.pontos) {
-                return b.pontos - a.pontos;
-            }
-            return b.winrate - a.winrate;
-        });
-
-        setOfficialPlayers(processedPlayers.filter(p => p.total >= 10));
-        setProvisionalPlayers(processedPlayers.filter(p => p.total < 10));
-    }, [players, history, selectedSeason, currentSeason]);
+    const matches = useMemo(() => history.filter(m => (m.season || 'Season 1') === selectedSeason), [history, selectedSeason]);
+    const ranked = useMemo(() => getPlayersForSeason(players, matches, selectedSeason, currentSeason).sort(byPoints),
+        [players, matches, selectedSeason, currentSeason]);
+    const positions = list => list.map((p, index) => ({ ...p, position: index + 1 }));
+    const official = positions(ranked.filter(p => p.total >= 10));
+    const provisional = positions(ranked.filter(p => p.total < 10));
+    const podium = [...official, ...provisional.filter(p => p.total)].slice(0, 3);
+    const highlights = [
+        ['Melhor aproveitamento oficial', official, 'winrate', '%'],
+        ['Mais vitórias', ranked, 'vitorias', ' V'],
+        ['Mais derrotas', ranked, 'derrotas', ' D'],
+    ].flatMap(([label, group, metric, unit]) => {
+        const best = Math.max(0, ...group.map(p => p[metric]));
+        if (!best) return [];
+        const leaders = group.filter(p => p[metric] === best);
+        return [{ label, leaders, value: best.toLocaleString('pt-BR') + unit }];
+    });
+    const trends = useMemo(() => calculateRankingTrend(players, matches, selectedSeason, ranked),
+        [players, matches, selectedSeason, ranked]);
+    const badges = useMemo(() => new Map(ranked.map(p => [p.id, calculateAchievements(p, ranked, matches, selectedSeason)])),
+        [ranked, matches, selectedSeason]);
+    const distribution = new Map();
+    for (const p of ranked) distribution.set(p.elo.name, (distribution.get(p.elo.name) || 0) + 1);
+    const champions = useMemo(() => getSeasonOptions(currentSeason).slice(1).flatMap(season => {
+        const list = getPlayersForSeason(players, history, season, currentSeason).sort(byPoints);
+        const winner = list.find(p => p.total >= 10) || list.find(p => p.total);
+        return winner ? [{ ...winner, season }] : [];
+    }), [players, history, currentSeason]);
 
     const handleNextSeason = async () => {
         const { value: code } = await Swal.fire({
@@ -126,471 +165,98 @@ function Ranking() {
         if (code === 'baiuca') {
             const nextSeasonNum = parseInt(currentSeason.split(' ')[1]) || 1;
             const newSeasonName = `Season ${nextSeasonNum + 1}`;
-            await changeSeason(newSeasonName);
+            try {
+                await changeSeason(newSeasonName);
+            } catch {
+                Swal.fire('Erro', 'Não foi possível iniciar a nova temporada.', 'error');
+                return;
+            }
             Swal.fire('Sucesso!', `Iniciada a ${newSeasonName}`, 'success');
         } else if (code) {
             Swal.fire('Erro', 'Código incorreto!', 'error');
         }
     };
 
-    // Cards do topo: sempre calculados a partir do ranking atual.
-    const mvp = officialPlayers[0] || provisionalPlayers[0] || null;
-    const bestWinrate = [...officialPlayers].sort((a, b) => b.winrate - a.winrate)[0];
-    const mostLosses = [...officialPlayers, ...provisionalPlayers].sort((a, b) => b.derrotas - a.derrotas)[0];
-
-    const filteredOfficial = useMemo(() => {
-        return officialPlayers.filter(p => {
-            const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
-            const matchesElo = selectedEloFilter === 'All' || p.elo?.name === selectedEloFilter;
-            return matchesSearch && matchesElo;
-        });
-    }, [officialPlayers, searchTerm, selectedEloFilter]);
-
-    const filteredProvisional = useMemo(() => {
-        return provisionalPlayers.filter(p => {
-            const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase());
-            const matchesElo = selectedEloFilter === 'All' || p.elo?.name === selectedEloFilter;
-            return matchesSearch && matchesElo;
-        });
-    }, [provisionalPlayers, searchTerm, selectedEloFilter]);
-
-    const top3 = useMemo(() => {
-        const list = [...officialPlayers];
-        if (list.length < 3) {
-            provisionalPlayers.forEach(p => {
-                if (list.length < 3 && !list.some(x => x.name === p.name)) {
-                    list.push(p);
-                }
-            });
-        }
-        return list.slice(0, 3);
-    }, [officialPlayers, provisionalPlayers]);
-
-    const recentSeasonMatches = useMemo(() => {
-        return history
-            .filter(m => m.season === selectedSeason || (!m.season && selectedSeason === 'Season 1'))
-            .slice(0, 3);
-    }, [history, selectedSeason]);
-
-    const eloDistribution = useMemo(() => {
-        const counts = {
-            'Lenda': 0, 'Radiante': 0, 'Challenger': 0, 'Grão-Mestre': 0, 'Mestre': 0,
-            'Safira': 0, 'Rubi': 0, 'Diamante': 0, 'Esmeralda': 0, 'Platina': 0,
-            'Ouro': 0, 'Prata': 0, 'Bronze': 0, 'Ferro': 0, 'Cobre': 0, 'Pedra': 0,
-            'Madeira': 0, 'Papelão': 0, 'Plástico': 0
-        };
-        const totalPlayers = officialPlayers.length + provisionalPlayers.length;
-        [...officialPlayers, ...provisionalPlayers].forEach(p => {
-            const eloName = p.elo?.name || 'Ferro';
-            if (counts[eloName] !== undefined) {
-                counts[eloName]++;
-            }
-        });
-        return { counts, totalPlayers };
-    }, [officialPlayers, provisionalPlayers]);
-
-    const achievementsWithPlayers = useMemo(() => {
-        const map = {};
-        allAchievementsList.forEach(ach => {
-            map[ach.id] = { ...ach, unlockedBy: [] };
-        });
-
-        const allPlayers = [...officialPlayers, ...provisionalPlayers];
-        const seasonPlayers = getPlayersForSeason(players, history, selectedSeason, currentSeason);
-        
-        allPlayers.forEach(p => {
-            const pSeason = seasonPlayers.find(x => x.name === p.name);
-            if (pSeason) {
-                const badges = calculateAchievements(pSeason, seasonPlayers, history, selectedSeason);
-                badges.forEach(b => {
-                    if (map[b.id]) {
-                        map[b.id].unlockedBy.push(p.name);
-                    }
-                });
-            }
-        });
-
-        return Object.values(map);
-    }, [officialPlayers, provisionalPlayers, players, history, selectedSeason, currentSeason]);
-
-    const p1 = top3[0];
-    const p2 = top3[1];
-    const p3 = top3[2];
 
     return (
-        <div className="fade-in">
-            <header>
-                <div className="logo-glow"></div>
-                <h1>LEAGUE <span>OF</span> LEGENDS</h1>
-                <div className="header-controls">
-                    <p className="subtitle">Ranking Competitivo</p>
-                    <div className="season-selector" style={{ display: 'flex', gap: '0.8rem', alignItems: 'center' }}>
-                        <span className="badge" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', background: 'rgba(200, 155, 60, 0.15)', border: '1px solid var(--primary-color)', color: 'var(--primary-color)', fontWeight: 'bold' }}>
-                            ⭐ {currentSeason.replace('Season', 'Temporada')} (Atual)
-                        </span>
-                        <button className="btn purple-btn" style={{ padding: '0.4rem 1rem', fontSize: '0.8rem' }} onClick={handleNextSeason}>
-                            Nova Temp.
-                        </button>
-                    </div>
-                    <button 
-                        className="btn secondary-btn" 
-                        style={{ padding: '0.4rem 1rem', fontSize: '0.8rem', marginTop: '0.5rem' }}
-                        onClick={() => setIsMobileView(!isMobileView)}
-                    >
-                        {isMobileView ? 'Ver Modo Desktop 🖥️' : 'Ver Modo Mobile 📱'}
-                    </button>
+        <main className="rb">
+            <section className="rb-hero">
+                <div className="rb-kicker">League of Legends</div>
+                <h1>Ranking Baiuca</h1>
+                <p><b>{matches.length}</b> partidas <em>◆</em> <b>{ranked.filter(p => p.total).length}</b> jogadores ativos</p>
+                <div className="rb-actions">
+                    <SeasonSelector />
+                    <Link to="/matchmaker">Organizar partida ↗</Link>
                 </div>
-            </header>
-
-            <div className="dashboard-grid">
-                {mvp && (
-                    <div className="dashboard-card glass-panel">
-                        <div className="card-icon">👑</div>
-                        <div className="card-info">
-                            <h4>MVP Atual</h4>
-                            <span className="card-value">{mvp.name}</span>
-                            <span className="card-sub">{mvp.pontos} Pontos</span>
-                        </div>
-                    </div>
-                )}
-                {bestWinrate && (
-                    <div className="dashboard-card glass-panel">
-                        <div className="card-icon">🎯</div>
-                        <div className="card-info">
-                            <h4>Maior Winrate</h4>
-                            <span className="card-value">{bestWinrate.name}</span>
-                            <span className="card-sub">{bestWinrate.winrate}%</span>
-                        </div>
-                    </div>
-                )}
-                {mostLosses && (
-                    <div className="dashboard-card glass-panel">
-                        <div className="card-icon">💀</div>
-                        <div className="card-info">
-                            <h4>Mais Derrotas</h4>
-                            <span className="card-value">{mostLosses.name}</span>
-                            <span className="card-sub">{mostLosses.derrotas} Derrotas</span>
-                        </div>
-                    </div>
-                )}
-            </div>
-
-            {/* ── BARRA DE BUSCA E FILTRO ── */}
-            <div className="search-filter-bar glass-panel" style={{ marginBottom: '2rem', padding: '1.5rem' }}>
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <div className="search-input-wrapper" style={{ position: 'relative', flex: '1', minWidth: '250px' }}>
-                        <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}>🔍</span>
-                        <input 
-                            type="text" 
-                            placeholder="Buscar jogador..." 
-                            value={searchTerm} 
-                            onChange={(e) => setSearchTerm(e.target.value)} 
-                            style={{
-                                width: '100%',
-                                padding: '0.6rem 1rem 0.6rem 2.5rem',
-                                background: 'rgba(0,0,0,0.3)',
-                                border: '1px solid var(--glass-border)',
-                                borderRadius: '6px',
-                                color: 'var(--text-main)',
-                                fontFamily: 'Outfit, sans-serif'
-                            }}
-                        />
-                    </div>
-                    <div className="elo-filter-buttons" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <button 
-                            className={`btn ${selectedEloFilter === 'All' ? 'purple-btn' : 'secondary-btn'}`}
-                            onClick={() => setSelectedEloFilter('All')}
-                            style={{ padding: '0.4rem 1rem', fontSize: '0.8rem', borderRadius: '20px' }}
-                        >
-                            Todos
-                        </button>
-                        {['Plástico', 'Papelão', 'Madeira', 'Pedra', 'Cobre', 'Ferro', 'Bronze', 'Prata', 'Ouro', 'Platina', 'Esmeralda', 'Diamante', 'Rubi', 'Safira', 'Mestre', 'Grão-Mestre', 'Challenger', 'Radiante', 'Lenda'].map(eloName => {
-                            const eloIcons = {
-                                'Plástico': '🥤', 'Papelão': '📦', 'Madeira': '🪵', 'Pedra': '🪨', 'Cobre': '🟫',
-                                'Ferro': '⚙️', 'Bronze': '🥉', 'Prata': '🥈', 'Ouro': '🥇', 
-                                'Platina': '💠', 'Esmeralda': '✳️', 'Diamante': '💎', 'Rubi': '🔻', 'Safira': '🔹',
-                                'Mestre': '👑', 'Grão-Mestre': '🔴', 'Challenger': '🏆', 'Radiante': '✨', 'Lenda': '🐉'
-                            };
-                            const eloClassMap = {
-                                'Plástico': 'plastico', 'Papelão': 'papelao', 'Madeira': 'madeira', 'Pedra': 'pedra', 'Cobre': 'cobre',
-                                'Ferro': 'ferro', 'Bronze': 'bronze', 'Prata': 'prata', 'Ouro': 'ouro',
-                                'Platina': 'platina', 'Esmeralda': 'esmeralda', 'Diamante': 'diamante', 'Rubi': 'rubi', 'Safira': 'safira',
-                                'Mestre': 'mestre', 'Grão-Mestre': 'grao-mestre', 'Challenger': 'challenger', 'Radiante': 'radiante', 'Lenda': 'lenda'
-                            };
-                            const isActive = selectedEloFilter === eloName;
-                            return (
-                                <button 
-                                    key={eloName}
-                                    className={`btn ${isActive ? `active-${eloClassMap[eloName]}` : 'secondary-btn'}`}
-                                    onClick={() => setSelectedEloFilter(eloName)}
-                                    style={{ padding: '0.4rem 1rem', fontSize: '0.8rem', borderRadius: '20px', display: 'flex', alignItems: 'center', gap: '0.3rem' }}
-                                >
-                                    <span>{eloIcons[eloName]}</span> {eloName}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-            </div>
-
-            {/* ── RANKING OFICIAL ── */}
-            <section className="ranking-section">
-                <div className="section-header">
-                    <h2>Ranking Oficial</h2>
-                    <span className="badge">10+ Partidas</span>
-                </div>
-                {isMobileView ? (
-                    <div className="mobile-grid">
-                        <RankingTable players={filteredOfficial} isOfficial={true} isMobileView={isMobileView} trends={trends} />
-                    </div>
-                ) : (
-                    <div className="glass-panel">
-                        <div className="table-container">
-                            <RankingTable players={filteredOfficial} isOfficial={true} isMobileView={isMobileView} trends={trends} />
-                        </div>
-                    </div>
-                )}
             </section>
-
-            {/* ── RANKING PROVISÓRIO ── */}
-            <section className="ranking-section provisional">
-                <div className="section-header">
-                    <h2>Ranking Provisório</h2>
-                    <span className="badge warning">Menos de 10 Partidas</span>
-                </div>
-                {isMobileView ? (
-                    <div className="mobile-grid">
-                        <RankingTable players={filteredProvisional} isOfficial={false} isMobileView={isMobileView} trends={trends} />
-                    </div>
-                ) : (
-                    <div className="glass-panel">
-                        <div className="table-container">
-                            <RankingTable players={filteredProvisional} isOfficial={false} isMobileView={isMobileView} trends={trends} />
-                        </div>
-                    </div>
-                )}
+            <section className="rb-podium" aria-label="Pódio da temporada">
+                {podium.map((p, i) => (
+                    <Link to={profile(p.name)} key={p.id}>
+                        <Crest place={i + 1}/>
+                        <div><small>{p.elo.name} · {p.total < 10 ? 'Provisório' : 'Oficial'}</small>
+                            <b>{p.name}</b><span>{percent(p)} de vitórias</span></div>
+                        <div><strong>{p.pontos} PDL</strong><Sparkline history={p.ratingHistory}/></div>
+                    </Link>
+                ))}
+                {!podium.length && <p className="rb-note">Pódio em aberto · A primeira partida define as posições iniciais.</p>}
             </section>
-
-            {/* ══ SEÇÕES EXTRAS — abaixo do ranking ══ */}
-
-            {/* Pódio do Top 3 */}
-            {top3.length > 0 && (
-                <section className="ranking-section podium-section">
-                    <div className="section-header">
-                        <h2>🏆 Pódio dos Melhores</h2>
-                        <span className="badge">Top 3 da Temporada</span>
-                    </div>
-                    <div className="podium-container glass-panel">
-                        {p2 && (
-                            <div className="podium-card rank-2-card">
-                                <div className="podium-position-badge">#2</div>
-                                <div className="podium-avatar-container" style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.8rem' }}>
-                                    <PlayerAvatar name={p2.name} elo={p2.elo} style={{ width: '48px', height: '48px' }} />
-                                </div>
-                                <Link to={`/player/${p2.name}`} className="podium-player-name">{p2.name}</Link>
-                                <div className="podium-stats-row">
-                                    <span className="podium-stat pdl">{p2.pontos} PDL</span>
-                                    <span className="podium-stat wr">{p2.winrate}% WR</span>
-                                </div>
-                            </div>
-                        )}
-                        {p1 && (
-                            <div className="podium-card rank-1-card">
-                                <div className="podium-crown-badge">👑</div>
-                                <div className="podium-avatar-container" style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.8rem' }}>
-                                    <PlayerAvatar name={p1.name} elo={p1.elo} style={{ width: '56px', height: '56px' }} />
-                                </div>
-                                <Link to={`/player/${p1.name}`} className="podium-player-name">{p1.name}</Link>
-                                <div className="podium-stats-row">
-                                    <span className="podium-stat pdl">{p1.pontos} PDL</span>
-                                    <span className="podium-stat wr">{p1.winrate}% WR</span>
-                                </div>
-                            </div>
-                        )}
-                        {p3 && (
-                            <div className="podium-card rank-3-card">
-                                <div className="podium-position-badge">#3</div>
-                                <div className="podium-avatar-container" style={{ display: 'flex', justifyContent: 'center', marginBottom: '0.8rem' }}>
-                                    <PlayerAvatar name={p3.name} elo={p3.elo} style={{ width: '48px', height: '48px' }} />
-                                </div>
-                                <Link to={`/player/${p3.name}`} className="podium-player-name">{p3.name}</Link>
-                                <div className="podium-stats-row">
-                                    <span className="podium-stat pdl">{p3.pontos} PDL</span>
-                                    <span className="podium-stat wr">{p3.winrate}% WR</span>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </section>
-            )}
-
-            <div className="stats-layout-grid">
-                {/* Novidade 3: Feed de Partidas Recentes */}
-                {recentSeasonMatches.length > 0 && (
-                    <section className="ranking-section recent-matches-section">
-                        <div className="section-header">
-                            <h2>⚔️ Partidas Recentes</h2>
-                            <span className="badge">Histórico Rápido</span>
-                        </div>
-                        <div className="recent-matches-grid">
-                            {recentSeasonMatches.map((match) => (
-                                <div key={match.id} className="recent-match-card glass-panel">
-                                    <div className="recent-match-header">
-                                        <span className="recent-match-date">{match.date?.split(' ')[0]}</span>
-                                        <span className="recent-match-pdl">+{match.pontosGanhos || 20} PDL</span>
-                                    </div>
-                                    <div className="recent-match-teams">
-                                        <div className="recent-match-team winners">
-                                            {match.winners?.map(name => (
-                                                <Link to={`/player/${name}`} key={name} className="recent-match-player">{name}</Link>
-                                            ))}
-                                        </div>
-                                        <div className="recent-match-vs">VS</div>
-                                        <div className="recent-match-team losers">
-                                            {match.losers?.map(name => (
-                                                <Link to={`/player/${name}`} key={name} className="recent-match-player">{name}</Link>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
+            <div className="rb-grid">
+                <Standings key={selectedSeason} {...{ official, provisional, trends, badges }}/>
+                <aside>
+                    <section className="rb-panel">
+                        <div className="rb-line"><h2>Últimas partidas</h2><Link to="/history">Histórico ↗</Link></div>
+                        {!matches.length && <p className="rb-note">Nenhuma partida nesta temporada.</p>}
+                        {matches.slice(0, 3).map(m => (
+                            <article key={m.id}>
+                                <div className="rb-line"><time>{m.date}</time><strong>+{m.pontosGanhos ?? 20} PDL</strong></div>
+                                <p><b className="rb-win">V</b>{m.winners.join(' · ')}</p>
+                                <p><b className="rb-loss">D</b>{m.losers.join(' · ')}</p>
+                            </article>
+                        ))}
                     </section>
-                )}
-
-                {/* Novidade 4: Distribuição de Elo */}
-                <section className="ranking-section elo-dist-section">
-                    <div className="section-header">
-                        <h2>📊 Distribuição de Elo</h2>
-                        <span className="badge">Estatísticas</span>
-                    </div>
-                    <div className="elo-dist-card glass-panel">
-                        <div className="elo-dist-grid">
-                            {Object.entries(eloDistribution.counts).map(([eloName, count]) => {
-                                const percentage = eloDistribution.totalPlayers > 0 
-                                    ? (count / eloDistribution.totalPlayers) * 100 
-                                    : 0;
-                                if (count === 0) return null;
-                                
-                                const eloClasses = {
-                                    'Lenda': 'elo-legend', 'Radiante': 'elo-radiant', 'Challenger': 'elo-challenger',
-                                    'Grão-Mestre': 'elo-grandmaster', 'Mestre': 'elo-master', 'Safira': 'elo-sapphire',
-                                    'Rubi': 'elo-ruby', 'Diamante': 'elo-diamond', 'Esmeralda': 'elo-emerald',
-                                    'Platina': 'elo-platinum', 'Ouro': 'elo-gold', 'Prata': 'elo-silver',
-                                    'Bronze': 'elo-bronze', 'Ferro': 'elo-iron', 'Cobre': 'elo-copper',
-                                    'Pedra': 'elo-stone', 'Madeira': 'elo-wood', 'Papelão': 'elo-cardboard',
-                                    'Plástico': 'elo-plastic'
-                                };
-                                const eloIcons = {
-                                    'Lenda': '🐉', 'Radiante': '✨', 'Challenger': '🏆', 'Grão-Mestre': '🔴',
-                                    'Mestre': '👑', 'Safira': '🔹', 'Rubi': '🔻', 'Diamante': '💎',
-                                    'Esmeralda': '✳️', 'Platina': '💠', 'Ouro': '🥇', 'Prata': '🥈',
-                                    'Bronze': '🥉', 'Ferro': '⚙️', 'Cobre': '🟫', 'Pedra': '🪨',
-                                    'Madeira': '🪵', 'Papelão': '📦', 'Plástico': '🥤'
-                                };
-                                
-                                return (
-                                    <div key={eloName} className="elo-dist-item">
-                                        <div className="elo-dist-label">
-                                            <span className={`elo-badge ${eloClasses[eloName]}`}>
-                                                {eloIcons[eloName]} {eloName}
-                                            </span>
-                                            <span className="elo-dist-count">{count} ({percentage.toFixed(0)}%)</span>
-                                        </div>
-                                        <div className="elo-dist-progress-bg">
-                                            <div 
-                                                className={`elo-dist-progress-bar ${eloClasses[eloName]}`}
-                                                style={{ width: `${percentage}%` }}
-                                            ></div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </section>
+                    {highlights.length > 0 && <section className="rb-panel rb-highlights">
+                        <div className="rb-line"><h2>Destaques</h2></div>
+                        {highlights.map(({ label, leaders, value }) => (
+                            <div className="rb-line" key={label}>
+                                <span><small>{label}</small><b>{leaders.map(p => (
+                                    <Link key={p.id} to={profile(p.name)}>{p.name}</Link>
+                                ))}</b></span>
+                                <strong>{value}</strong>
+                            </div>
+                        ))}
+                    </section>}
+                    <section className="rb-panel">
+                        <div className="rb-line"><h2>Distribuição de elos</h2><small>{ranked.length} jogadores</small></div>
+                        {[...distribution].map(([name, count]) => (
+                            <div key={name} className="rb-bar">{name}<meter min="0" max={ranked.length} value={count} aria-label={name}/>{count}</div>
+                        ))}
+                    </section>
+                </aside>
             </div>
-
-            {/* Novidade 5: Galeria de Conquistas */}
-            <section className="ranking-section achievements-library-section">
-                <div className="section-header" style={{ justifyContent: 'space-between' }}>
-                    <h2>🏆 Biblioteca de Medalhas</h2>
-                    <button 
-                        className="btn secondary-btn"
-                        onClick={() => setShowAchievementsLibrary(!showAchievementsLibrary)}
-                        style={{ padding: '0.4rem 1rem', fontSize: '0.8rem' }}
-                    >
-                        {showAchievementsLibrary ? 'Ocultar Medalhas 📂' : 'Mostrar Medalhas 📁'}
+            {champions.length > 0 && <section className="rb-panel">
+                <div className="rb-line"><h2>Galeria de campeões</h2></div>
+                {champions.map(p => <div className="rb-line" key={p.season}>
+                    <span>{p.season}</span><b>{p.name}</b><span>{p.elo.name} · {percent(p)} · {p.pontos} PDL</span>
+                </div>)}
+            </section>}
+            <section className="rb-panel">
+                <div className="rb-line"><h2>Biblioteca de medalhas</h2>
+                    <button aria-expanded={showAchievementsLibrary} onClick={() => setShowAchievementsLibrary(!showAchievementsLibrary)}>
+                        {showAchievementsLibrary ? 'Ocultar' : 'Ver medalhas'}
                     </button>
                 </div>
-                
-                {showAchievementsLibrary && (
-                    <div className="achievements-library-grid fade-in">
-                        {achievementsWithPlayers.map((ach) => (
-                            <div key={ach.id} className="achievement-library-card glass-panel">
-                                <div className="ach-lib-header">
-                                    <span className="ach-lib-icon">{ach.icon}</span>
-                                    <h4 className="ach-lib-name">{ach.name}</h4>
-                                </div>
-                                <p className="ach-lib-desc">{ach.desc}</p>
-                                <div className="ach-lib-unlocked">
-                                    <span className="ach-lib-unlocked-title">Detentores:</span>
-                                    {ach.unlockedBy.length > 0 ? (
-                                        <div className="ach-lib-unlocked-list">
-                                            {ach.unlockedBy.map(name => (
-                                                <Link to={`/player/${name}`} key={name} className="ach-lib-player-link">{name}</Link>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <span className="ach-lib-no-players">Nenhum jogador</span>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
+                {showAchievementsLibrary && <div className="rb-medals">
+                    {allAchievementsList.map(ach => {
+                        const holders = ranked.filter(p => badges.get(p.id).some(m => m.id === ach.id));
+                        return <article key={ach.id}>
+                            <b>{ach.icon} {ach.name}</b><p>{ach.desc}</p>
+                            {holders.map(p => <Link key={p.id} to={profile(p.name)}>{p.name} </Link>)}
+                            {!holders.length && <small>Ninguém desbloqueou ainda.</small>}
+                        </article>;
+                    })}
+                </div>}
             </section>
-
-            {champions.length > 0 && (
-                <section className="ranking-section hall-of-fame-section">
-                    <div className="section-header">
-                        <h2>🏆 Galeria de Campeões (Hall da Fama)</h2>
-                        <span className="badge">Histórico</span>
-                    </div>
-                    <div className="hall-of-fame-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1.5rem', marginBottom: '4rem' }}>
-                        {champions.map((champ, index) => (
-                            <div key={index} className="dashboard-card glass-panel hall-of-fame-card" style={{
-                                animation: 'none',
-                                borderTop: '3px solid #ffd700',
-                                boxShadow: '0 0 15px rgba(255, 215, 0, 0.15)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                padding: '1.5rem',
-                                gap: '0.8rem'
-                            }}>
-                                <div style={{ fontSize: '2.5rem', filter: 'drop-shadow(0 0 8px rgba(255, 215, 0, 0.5))' }}>🏆</div>
-                                <div style={{ textAlign: 'center' }}>
-                                    <h5 style={{ color: '#ffd700', fontWeight: 'bold', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '0.2rem' }}>
-                                        {champ.season}
-                                    </h5>
-                                    <span className="card-value" style={{ fontSize: '1.4rem', textShadow: '0 0 8px rgba(255, 215, 0, 0.5)' }}>{champ.name}</span>
-                                    <div style={{ marginTop: '0.5rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-                                        <span className="badge" style={{ fontSize: '0.7rem', padding: '0.1rem 0.5rem', background: 'rgba(255, 215, 0, 0.1)', color: '#ffd700', borderColor: '#ffd700' }}>
-                                            {champ.pdl} PDL
-                                        </span>
-                                        <span className="badge warning" style={{ fontSize: '0.7rem', padding: '0.1rem 0.5rem' }}>
-                                            {champ.winrate}% WR
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </section>
-            )}
-        </div>
+            {selectedSeason === currentSeason && <button className="rb-next" onClick={handleNextSeason}>Iniciar nova temporada</button>}
+        </main>
     );
 }
-
-export default Ranking;

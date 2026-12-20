@@ -1,8 +1,10 @@
+import { processPlayersBySeason, resolveSeason } from '../utils/season';
+import { outcome } from '../utils/matchmaking';
 import React, { createContext, useState, useEffect } from 'react';
 import { db, auth } from '../firebase';
 import { syncDiscordRanking } from '../utils/discordSync';
 import { 
-    collection, onSnapshot, addDoc, updateDoc, doc, getDocs, deleteDoc, setDoc, getDoc, writeBatch
+    collection, onSnapshot, addDoc, doc, setDoc, writeBatch
 } from "firebase/firestore";
 import { 
     signInWithEmailAndPassword, onAuthStateChanged, signOut, createUserWithEmailAndPassword 
@@ -28,8 +30,13 @@ export const AppProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [players, setPlayers] = useState([]);
     const [history, setHistory] = useState([]);
+    const [playersReady, setPlayersReady] = useState(false);
+    const [historyReady, setHistoryReady] = useState(false);
+    const [dataError, setDataError] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [currentSeason, setCurrentSeason] = useState("Season 1");
+    const [currentSeason, setCurrentSeason] = useState(null);
+    const [archive, setArchive] = useState(null);
+    const selectedSeason = archive || currentSeason;
     const [region, setRegion] = useState(localStorage.getItem('runeterra_region') || 'default');
 
     const changeRegion = (newRegion) => {
@@ -38,54 +45,45 @@ export const AppProvider = ({ children }) => {
     };
 
     useEffect(() => {
-        const cleanupDuplicates = async () => {
-            try {
-                const snapshot = await getDocs(collection(db, "players"));
-                const seen = new Set();
-                for (const docSnapshot of snapshot.docs) {
-                    const name = docSnapshot.data().name;
-                    if (seen.has(name)) {
-                        console.log("Deletando duplicata:", name);
-                        await deleteDoc(doc(db, "players", docSnapshot.id));
-                    } else {
-                        seen.add(name);
-                    }
-                }
-            } catch (error) {
-                console.error("Erro ao limpar DB:", error);
-            }
-        };
-        cleanupDuplicates();
-    }, []);
-
-    useEffect(() => {
         const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
             setUser(currentUser);
             setLoading(false);
         });
 
-        // Monitorar Config (Temporada Atual)
-        const configRef = doc(db, "config", "season_settings");
-        const unsubConfig = onSnapshot(configRef, (docSnap) => {
-            if (docSnap.exists()) {
-                setCurrentSeason(docSnap.data().currentSeason || "Season 1");
-            } else {
-                setDoc(configRef, { currentSeason: "Season 1" });
-            }
-        });
-
-        return () => {
-            unsubscribe();
-            unsubConfig();
-        };
+        return unsubscribe;
     }, []);
+
+    const [seasonError, setSeasonError] = useState(false);
+    useEffect(() => {
+        setSeasonError(false);
+        setCurrentSeason(null);
+        setArchive(null);
+        if (!user) return;
+        const configRef = doc(db, "config", "season_settings");
+        return onSnapshot(configRef, (docSnap) => {
+            setCurrentSeason(resolveSeason(docSnap.data()?.currentSeason));
+            setArchive(null);
+        }, (error) => {
+            console.error('Erro ao carregar temporada', error);
+            setSeasonError(true);
+            setCurrentSeason(null);
+        });
+    }, [user]);
 
     const changeSeason = async (newSeason) => {
         const configRef = doc(db, "config", "season_settings");
-        await setDoc(configRef, { currentSeason: newSeason });
+        await setDoc(configRef, { currentSeason: newSeason }, { merge: true });
+        syncDiscordRanking();
     };
 
     useEffect(() => {
+        setPlayersReady(false);
+        setHistoryReady(false);
+        setDataError(false);
+        const onError = error => {
+            console.error('Erro ao carregar dados do ranking', error);
+            setDataError(true);
+        };
         if (!user) {
             setPlayers([]);
             setHistory([]);
@@ -98,7 +96,8 @@ export const AppProvider = ({ children }) => {
                 ...doc.data()
             }));
             setPlayers(playersData);
-        });
+            setPlayersReady(true);
+        }, onError);
 
         const unsubHistory = onSnapshot(collection(db, "history"), (snapshot) => {
             const historyData = snapshot.docs.map(doc => ({
@@ -107,32 +106,14 @@ export const AppProvider = ({ children }) => {
             }));
             historyData.sort((a, b) => b.timestamp - a.timestamp);
             setHistory(historyData);
-        });
+            setHistoryReady(true);
+        }, onError);
 
         return () => {
             unsubPlayers();
             unsubHistory();
         };
     }, [user]);
-
-    // Migração inicial para o novo sistema de ranking
-    useEffect(() => {
-        if (players.length > 0 && user) {
-            const playersToUpdate = players.filter(p => p.rating === undefined);
-            if (playersToUpdate.length > 0) {
-                console.log("Iniciando migração de rating para", playersToUpdate.length, "jogadores");
-                playersToUpdate.forEach(async (p) => {
-                    try {
-                        const initialRating = 1000 + ((p.vitorias || 0) - (p.derrotas || 0)) * 20;
-                        const playerRef = doc(db, "players", p.id);
-                        await updateDoc(playerRef, { rating: initialRating });
-                    } catch (err) {
-                        console.error("Erro na migração do jogador", p.name, err);
-                    }
-                });
-            }
-        }
-    }, [players, user]);
 
     const login = async (userInput, password) => {
         try {
@@ -184,144 +165,66 @@ export const AppProvider = ({ children }) => {
             rating: 1000,
             streak: []
         };
-        try {
-            await addDoc(collection(db, "players"), newPlayer);
-        } catch(error) {
-            console.error("Erro ao add jogador", error);
+        const key = name.trim().normalize('NFC').toLowerCase();
+        if (!key || players.some(p => p.name.trim().normalize('NFC').toLowerCase() === key)) {
+            throw new Error('Esse nome já está cadastrado. Escolha outro nome.');
+        }
+        await addDoc(collection(db, "players"), newPlayer);
+    };
+
+    // A classificação depende do histórico. Grave o histórico e os totais juntos.
+    const updateTotals = (batch, names, matches) => {
+        const roster = players.filter(p => names.has(p.name));
+        if (new Set(roster.map(p => p.name)).size !== roster.length) {
+            throw new Error('Há jogadores com o mesmo nome nesta partida. Confira os cadastros.');
+        }
+        for (const p of processPlayersBySeason(roster, matches, currentSeason)) {
+            const { total, vitorias, derrotas, rating, streak } = p;
+            batch.update(doc(db, 'players', p.id), { total, vitorias, derrotas, rating, streak });
         }
     };
 
     const handleMatchResult = async (winners, losers) => {
-        try {
-            // Cálculo da média de rating dos times para o ELO
-            // Se o jogador não tiver rating (ainda não migrado), usamos a fórmula de ajuste inicial
-            const getRating = (p) => p.rating !== undefined ? p.rating : (1000 + (p.vitorias - p.derrotas) * 20);
-            
-            const avgWinners = winners.reduce((sum, p) => sum + getRating(p), 0) / winners.length;
-            const avgLosers = losers.reduce((sum, p) => sum + getRating(p), 0) / losers.length;
-
-            // Fórmula ELO da imagem: E = 1 / (1 + 10^((R_adv - R_self) / 800))
-            // E é a probabilidade do time vencedor ganhar
-            const exponent = (avgLosers - avgWinners) / 800;
-            const E = 1 / (1 + Math.pow(10, exponent));
-
-            // Cálculo de Pontos (P): P = 18 + (1 - E) * 9
-            const P = Math.round(18 + (1 - E) * 9);
-
-            const updatePromises = [];
-            // Variação real de cada jogador (o perdedor pode perder menos por causa do piso 0).
-            // Fica salva no histórico para a exclusão devolver o valor exato.
-            const changes = {};
-
-            winners.forEach(p => {
-                changes[p.name] = P;
-                const currentRating = getRating(p);
-                const newStreak = [...(p.streak || []), "W"];
-                if(newStreak.length > 5) newStreak.shift();
-                
-                const playerRef = doc(db, "players", p.id);
-                updatePromises.push(updateDoc(playerRef, {
-                    total: (p.total || 0) + 1,
-                    vitorias: (p.vitorias || 0) + 1,
-                    rating: currentRating + P,
-                    streak: newStreak
-                }));
-            });
-
-            losers.forEach(p => {
-                const currentRating = getRating(p);
-                const newStreak = [...(p.streak || []), "L"];
-                if(newStreak.length > 5) newStreak.shift();
-                const newRating = Math.max(0, currentRating - P);
-                changes[p.name] = newRating - currentRating;
-
-                const playerRef = doc(db, "players", p.id);
-                updatePromises.push(updateDoc(playerRef, {
-                    total: (p.total || 0) + 1,
-                    derrotas: (p.derrotas || 0) + 1,
-                    rating: newRating,
-                    streak: newStreak
-                }));
-            });
-
-            await Promise.all(updatePromises);
-
-            const author = user.email ? user.email.split('@')[0] : 'Desconhecido';
-
-            const newMatch = {
-                date: new Date().toLocaleDateString('pt-BR') + ' ' + new Date().toLocaleTimeString('pt-BR'),
-                timestamp: Date.now(),
-                winners: winners.map(w => w.name),
-                losers: losers.map(l => l.name),
-                pontosGanhos: P,
-                pontosPerdidos: P,
-                season: currentSeason,
-                createdBy: author,
-                changes
-            };
-            await addDoc(collection(db, "history"), newMatch);
-            syncDiscordRanking();
-            return P;
-
-        } catch(error) {
-            console.error("Erro ao registrar partida", error);
+        const teams = [...winners, ...losers];
+        const names = new Set(teams.map(p => p?.name));
+        if (!winners.length || !losers.length || names.size !== teams.length ||
+            teams.some(p => !p || !players.some(x => x.id === p.id && x.name === p.name))) {
+            throw new Error('Confira os jogadores dos dois times antes de salvar.');
         }
+        const { points } = outcome(winners, losers);
+        const now = new Date();
+        const match = {
+            date: now.toLocaleDateString('pt-BR') + ' ' + now.toLocaleTimeString('pt-BR'),
+            timestamp: now.getTime(),
+            winners: winners.map(p => p.name),
+            losers: losers.map(p => p.name),
+            pontosGanhos: points,
+            pontosPerdidos: points,
+            season: currentSeason,
+            createdBy: user.email?.split('@')[0] || 'Desconhecido',
+            changes: Object.fromEntries(teams.map(p => [
+                p.name, winners.includes(p) ? points : -Math.min(points, p.rating)
+            ]))
+        };
+        const batch = writeBatch(db);
+        updateTotals(batch, names, [...history, match]);
+        batch.set(doc(collection(db, 'history')), match);
+        await batch.commit();
+        syncDiscordRanking();
+        return points;
     };
 
-    /**
-     * Apaga uma partida do histórico e devolve os pontos: vencedores perdem o que
-     * ganharam, perdedores recebem de volta o que perderam, e total/vitórias/
-     * derrotas/streak voltam ao que eram. Tudo num batch (ou aplica tudo, ou nada).
-     *
-     * Só a temporada atual mexe nos documentos dos jogadores; temporadas antigas
-     * são recalculadas a partir do histórico, então basta apagar a entrada.
-     */
     const deleteMatch = async (match) => {
+        if (match.season !== currentSeason) throw new Error('Temporada arquivada.');
         const batch = writeBatch(db);
-        const matchSeason = match.season || 'Season 1';
-
-        if (matchSeason === currentSeason) {
-            // Partidas da mesma temporada em ordem cronológica, para achar a posição
-            // do resultado apagado dentro do streak (últimos 5) de cada jogador.
-            const seasonMatches = history
-                .filter(m => (m.season || 'Season 1') === matchSeason)
-                .sort((a, b) => a.timestamp - b.timestamp);
-
-            const revert = (name, won) => {
-                const p = players.find(x => x.name === name);
-                if (!p) return; // jogador apagado depois da partida
-
-                const fallback = won ? (match.pontosGanhos || 0) : -(match.pontosPerdidos || 0);
-                const delta = match.changes && match.changes[name] !== undefined ? match.changes[name] : fallback;
-                const rating = p.rating !== undefined ? p.rating : (1000 + ((p.vitorias || 0) - (p.derrotas || 0)) * 20);
-
-                // Quantas partidas o jogador fez depois desta: o resultado dela está
-                // nessa distância do fim do streak (se ainda estiver nos últimos 5).
-                const playerMatches = seasonMatches.filter(m => m.winners.includes(name) || m.losers.includes(name));
-                const idx = playerMatches.findIndex(m => m.id === match.id);
-                const after = idx === -1 ? 0 : playerMatches.length - 1 - idx;
-                const streak = [...(p.streak || [])];
-                const pos = streak.length - 1 - after;
-                if (pos >= 0 && streak[pos] === (won ? 'W' : 'L')) streak.splice(pos, 1);
-
-                batch.update(doc(db, "players", p.id), {
-                    total: Math.max(0, (p.total || 0) - 1),
-                    vitorias: Math.max(0, (p.vitorias || 0) - (won ? 1 : 0)),
-                    derrotas: Math.max(0, (p.derrotas || 0) - (won ? 0 : 1)),
-                    rating: Math.max(0, rating - delta),
-                    streak
-                });
-            };
-
-            match.winners.forEach(name => revert(name, true));
-            match.losers.forEach(name => revert(name, false));
-        }
-
-        batch.delete(doc(db, "history", match.id));
+        const names = new Set([...match.winners, ...match.losers]);
+        updateTotals(batch, names, history.filter(m => m.id !== match.id));
+        batch.delete(doc(db, 'history', match.id));
         await batch.commit();
         syncDiscordRanking();
     };
 
+    const ready = currentSeason && playersReady && historyReady;
     return (
         <AppContext.Provider value={{ 
             user, 
@@ -334,11 +237,15 @@ export const AppProvider = ({ children }) => {
             deleteMatch,
             addPlayer,
             currentSeason,
+            selectedSeason,
+            selectSeason: season => setArchive(season === currentSeason ? null : season),
             changeSeason,
             changeRegion,
             region
         }}>
-            {!loading && children}
+            {user && (seasonError || dataError) && <p role="alert">Não foi possível carregar o ranking. Recarregue a página para tentar novamente.</p>}
+            {user && !seasonError && !dataError && !ready && <p role="status">Carregando ranking…</p>}
+            {!loading && (!user || (ready && !seasonError && !dataError)) && children}
         </AppContext.Provider>
     );
 };

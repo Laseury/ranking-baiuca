@@ -1,23 +1,24 @@
-import React, { useContext, useMemo } from 'react';
+import { useContext, useMemo } from 'react';
 import { AppContext } from '../context/AppContext';
 import MatchMaker from '../components/MatchMaker';
 import { getPlayersForSeason } from '../utils/season';
+import './Ranking.css';
+import './MatchMakerPage.css';
 
-function MatchMakerPage() {
+export default function MatchMakerPage() {
     const { players, history, currentSeason, handleMatchResult } = useContext(AppContext);
-
-    const seasonPlayers = useMemo(() => {
-        return getPlayersForSeason(players, history, currentSeason, currentSeason);
-    }, [players, history, currentSeason]);
+    const matches = useMemo(() => history.filter(m => (m.season || 'Season 1') === currentSeason), [history, currentSeason]);
+    const roster = useMemo(() => getPlayersForSeason(players, matches, currentSeason, currentSeason)
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')), [players, matches, currentSeason]);
 
     return (
-        <div className="fade-in">
-            <header>
-                <h1>ORGANIZAR <span>PARTIDA</span></h1>
-            </header>
-            <MatchMaker players={seasonPlayers} currentSeason={currentSeason} onMatchResult={handleMatchResult} />
-        </div>
+        <main className="rb mm">
+            <section className="rb-hero">
+                <div className="rb-kicker">{currentSeason} · Temporada ativa</div>
+                <h1>Organizar partida</h1>
+                <p><b>{roster.length}</b> jogadores <em>◆</em> <b>{matches.length}</b> partidas na temporada</p>
+            </section>
+            <MatchMaker key={currentSeason} players={roster} history={matches} onMatchResult={handleMatchResult}/>
+        </main>
     );
 }
-
-export default MatchMakerPage;

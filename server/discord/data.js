@@ -1,3 +1,4 @@
+import { resolveSeason } from '../../src/utils/season.js';
 import { col } from './firebase.js';
 // Mesma lógica de temporada do site, para bot e site mostrarem os mesmos números.
 import { getPlayersForSeason } from '../../src/utils/season.js';
@@ -27,7 +28,7 @@ export async function readHistory() {
 
 export async function readCurrentSeason() {
     const snap = await col.config.doc('season_settings').get();
-    return (snap.exists && snap.data()?.currentSeason) || 'Season 1';
+    return resolveSeason(snap.data()?.currentSeason);
 }
 
 /** Mesma conversão do site para jogadores com os números da temporada. */

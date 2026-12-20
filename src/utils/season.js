@@ -5,7 +5,7 @@ import { getElo } from './elo.js';
  */
 export function processPlayersBySeason(players, history, selectedSeason) {
     // 1. Initialize stats for all players
-    const seasonStats = {};
+    const seasonStats = Object.create(null);
     players.forEach(p => {
         seasonStats[p.name] = {
             ...p,
@@ -85,11 +85,15 @@ export function getPlayersForSeason(players, history, season, currentSeason) {
     }
 }
 
-/**
- * Retorna apenas a temporada ativa mais recente.
- */
+// Configurações antigas continuam intactas no Firestore.
+export function resolveSeason(value) {
+    const number = Number(/^Season ([1-9]\d*)$/.exec(value)?.[1]);
+    return Number.isSafeInteger(number) && number >= 3 ? value : 'Season 3';
+}
+
 export function getSeasonOptions(currentSeason) {
-    return [currentSeason || 'Season 1'];
+    const latest = Number(resolveSeason(currentSeason).split(' ')[1]);
+    return Array.from({ length: latest }, (_, i) => 'Season ' + (latest - i));
 }
 
 /**
@@ -108,7 +112,7 @@ export function calculateRankingTrend(players, history, selectedSeason, currentP
     const sortedMatches = [...seasonMatches].sort((a, b) => a.timestamp - b.timestamp);
     const previousMatches = sortedMatches.slice(0, -1);
     
-    const seasonStats = {};
+    const seasonStats = Object.create(null);
     players.forEach(p => {
         seasonStats[p.name] = {
             ...p,
