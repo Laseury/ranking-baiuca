@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "postinstall": "node scripts/compat-jwks.js",
+    "test:api": "node --no-experimental-require-module --test tests/api-runtime.mjs",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",

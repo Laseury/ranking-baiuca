@@ -12,6 +12,26 @@ const games = [
 ];
 const seasons = seasonResults(roster, games, 'Season 3');
 
+test('Season 2 premia Roisfe e mantém os pontos, o histórico e as outras temporadas', () => {
+    const players = ['Ministro', 'Roisfe', 'Wyller'].map(name => ({ name, id: name }));
+    const history = ['Season 1', 'Season 2', 'Season 3'].flatMap(season => [
+        game(1, season, ['Ministro', 'Roisfe'], ['Wyller']),
+        game(2, season, ['Ministro'], ['Wyller']),
+    ]);
+    const result = seasonResults(players, history, 'Season 3');
+    const saved = result[1].list;
+    for (const rows of [result, seasonResults(players, history, 'Season 3', { 'Season 2': saved })]) {
+        assert.deepEqual(rows[1].podium.map(p => [p.name, p.rating]),
+            [['Roisfe', 1023], ['Ministro', 1046], ['Wyller', 954]]);
+        assert.equal(rows[1].list[0].name, 'Ministro');
+        assert.equal(rows[0].podium[0].name, 'Ministro');
+        assert.deepEqual(titlesFor(rows, 'Roisfe'), ['Season 2']);
+        assert.deepEqual(titlesFor(rows, 'Ministro'), ['Season 1']);
+        assert.equal(careerTable(rows).find(p => p.name === 'Roisfe').titles, 1);
+    }
+    assert.equal(saved[0].name, 'Ministro');
+});
+
 test('ao encerrar, preserva as colocações mesmo se a ordem do cadastro mudar', () => {
     const saved = snapshotPodium(roster, games, 'Season 3');
     const next = seasonResults([...roster].reverse(), games, 'Season 4', { 'Season 3': saved });

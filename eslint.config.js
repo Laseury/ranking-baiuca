@@ -8,7 +8,7 @@ export default defineConfig([
   globalIgnores(['dist', 'bot']),
   {
     // Código que roda na Vercel (Node), não no navegador.
-    files: ['api/**/*.js', 'server/**/*.js', 'scripts/**/*.js'],
+    files: ['api/**/*.js', 'server/**/*.js', 'scripts/**/*.js', 'tests/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
   {

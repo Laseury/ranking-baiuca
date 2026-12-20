@@ -36,6 +36,10 @@ export function seasonResults(players, history, currentSeason, podiums = {}) {
             typeof p?.name === 'string' && p.name.trim() && Number.isFinite(p.rating) && Number.isFinite(p.winrate))
             ? saved.map(p => ({ id: p.name, ...list.find(row => row.name === p.name), ...p, elo: getElo(p.rating), pontos: p.rating }))
             : [...list.filter(p => p.total >= 10), ...list.filter(p => p.total < 10)].slice(0, 3);
+        // Premiação oficial da Season 2. A classificação por PDL permanece intacta.
+        if (season === 'Season 2' && podium[0]?.name === 'Ministro' && podium[1]?.name === 'Roisfe') {
+            [podium[0], podium[1]] = [podium[1], podium[0]];
+        }
         return { season, games, list, podium, closed: season !== currentSeason };
     });
 }
