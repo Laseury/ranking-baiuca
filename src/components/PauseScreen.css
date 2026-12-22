@@ -1,0 +1,75 @@
+.pause-screen {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  display: flex;
+  padding: clamp(1.5rem, 6vw, 5rem);
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 33%, #16263b 0%, #091322 44%, #05080e 89%);
+}
+
+.pause-screen::before {
+  content: '';
+  position: fixed;
+  inset: clamp(8px, 1.6vw, 24px);
+  border: 1px solid #c89b3c52;
+  pointer-events: none;
+}
+
+.pause-message {
+  margin: auto;
+  width: min(100%, 56rem);
+}
+
+.pause-trophy {
+  width: clamp(76px, 13vh, 130px);
+  color: #e7bc65;
+  filter: drop-shadow(0 0 18px #c89b3c42);
+}
+
+.pause-brand {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1rem;
+  margin: 1.1rem 0 1.6rem;
+  text-transform: uppercase;
+  letter-spacing: .25em;
+  font-size: .78rem;
+  font-weight: 600;
+  color: #dfb96c;
+}
+
+.pause-brand::before, .pause-brand::after {
+  content: '';
+  width: min(14vw, 6rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--primary-color));
+}
+
+.pause-brand::after { transform: rotate(180deg); }
+
+.pause-message h1 {
+  font: 600 clamp(2.5rem, 7vw, 5.5rem)/1.05 Georgia, serif;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+.pause-message p {
+  max-width: 37rem;
+  margin: 1.6rem auto 0;
+  font-size: clamp(1.05rem, 2vw, 1.35rem);
+  line-height: 1.65;
+  color: #c6ceda;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+.pause-message strong { color: #f2cc84; }
+
+.pause-message .pause-signoff {
+  margin-top: 2rem;
+  color: var(--text-main);
+  font: italic clamp(1.15rem, 2.5vw, 1.65rem)/1.4 Georgia, serif;
+  text-wrap: balance;
+}
